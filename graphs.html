@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM Revenue Graphs</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-11-28-visual">
+  <link rel="stylesheet" href="styles.css?v=2026-11-28-dd">
 </head>
 <body class="graphs-theme dashboard-pending">
   <header class="topbar">
@@ -78,7 +78,7 @@
     <section class="view active">
       <div class="section-heading">
         <h2>YTD DD and POS by Club</h2>
-        <p>Weekly Hapana revenue rows from the start of the calendar year to the latest stored week.</p>
+        <p>Weekly Hapana revenue rows from the start of the calendar year to the latest stored week. Weekly charts show Floor as a dashed line, plus Target 1 and Target 2.</p>
       </div>
       <div class="graph-grid" id="ytdGraphGrid"></div>
     </section>
@@ -108,11 +108,29 @@
     </section>
   </main>
 
+  <div id="chartLightbox" class="chart-lightbox" hidden>
+    <div class="chart-lightbox-backdrop" data-close="backdrop"></div>
+    <div id="chartLightboxDialog" class="chart-lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="chartLightboxTitle" tabindex="-1">
+      <div class="chart-lightbox-bar">
+        <h2 id="chartLightboxTitle">Chart</h2>
+        <p id="chartLightboxStatus" class="chart-lightbox-status"></p>
+        <div class="chart-lightbox-actions">
+          <button type="button" data-step="-1" aria-label="Previous chart">Previous</button>
+          <button type="button" data-step="1" aria-label="Next chart">Next</button>
+          <button type="button" data-close="button" aria-label="Close enlarged chart">Close</button>
+        </div>
+      </div>
+      <div id="chartLightboxBody" class="chart-lightbox-body"></div>
+      <p id="chartLightboxTip" class="chart-tooltip" hidden></p>
+    </div>
+  </div>
+
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
   <script src="auth.js?v=2026-11-28-allowlist"></script>
-  <script src="dashboard-logic.js?v=2026-11-27-review"></script>
+  <script src="dd-targets.js?v=2026-11-28-dd"></script>
+  <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="graphs.js?v=2026-11-27-review"></script>
+  <script src="graphs.js?v=2026-11-28-dd"></script>
 </body>
 </html>

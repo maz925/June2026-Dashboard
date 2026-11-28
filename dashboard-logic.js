@@ -17,24 +17,29 @@
 
   function assessPerformance(row) {
     const revenue = has(row.ddActual) || has(row.posActual);
-    const ddKnown = has(row.ddGap) && has(row.ddTarget);
+    const ddLevel = String(row.ddLevel || "").toLowerCase();
+    const ddKnown = ["red", "amber", "green", "gold"].includes(ddLevel);
     const posKnown = has(row.posPercent) && has(row.targetPercent);
+    const posMiss = revenue && posKnown && Number(row.posPercent) < Number(row.targetPercent);
+    const ddLabel = row.ddLabel || (ddLevel === "gold" ? "Stretch hit" : ddLevel === "green" ? "Target 1 met" : ddLevel === "amber" ? "Floor met" : ddLevel === "red" ? "Below floor" : "");
     const missed = [];
-    if (revenue && ddKnown && Number(row.ddGap) < 0) missed.push("DD");
-    if (revenue && posKnown && Number(row.posPercent) < Number(row.targetPercent)) missed.push("POS");
-    const status = revenue && ddKnown && posKnown ? (missed.length ? "RED" : "GREEN") : (row.status || "PENDING");
+    if (revenue && ddKnown && (ddLevel === "red" || ddLevel === "amber")) missed.push("DD");
+    if (posMiss) missed.push("POS");
+    const status = !revenue || !ddKnown ? (row.status || "PENDING") : ddLevel;
+    const badge = !ddKnown
+      ? (row.status || "PENDING")
+      : `${ddLabel}${posMiss ? " · POS" : ""}`;
     return {
       status,
+      ddLevel: ddKnown ? ddLevel : "",
+      ddLabel,
       missed,
-      badge: status === "RED" && missed.length ? `RED · ${missed.join(" & ")}` : status,
+      posKnown,
+      posMiss,
+      badge,
       aboveStretch: has(row.stretchPOSPercent) && has(row.posPercent) && Number(row.posPercent) >= Number(row.stretchPOSPercent),
-      gapLabel: "DD Gap vs Realistic"
+      gapLabel: "DD gap vs Target 1"
     };
-  }
-
-  function stretchBelowBaseline(dynamic, fixed) {
-    if (!dynamic || !fixed) return false;
-    return has(dynamic.stretchDDTarget) && has(fixed.ddTarget) && Number(dynamic.stretchDDTarget) < Number(fixed.ddTarget);
   }
 
   function parseDayMonthYear(value) {
@@ -140,11 +145,24 @@
     });
   }
 
+  function enlargedChartSize({ width, height }) {
+    const phone = width < 720;
+    const frameWidth = phone ? width : Math.round(width * 0.95);
+    const frameHeight = phone ? height : Math.round(height * 0.9);
+    return {
+      phone,
+      frameWidth,
+      frameHeight,
+      chartWidth: Math.max(320, frameWidth - (phone ? 28 : 64)),
+      chartHeight: Math.max(220, frameHeight - (phone ? 132 : 150))
+    };
+  }
+
   return {
+    enlargedChartSize,
     CLUB_ORDER,
     CLUB_LOCATIONS,
     assessPerformance,
-    stretchBelowBaseline,
     presentPeriods,
     productDisplay,
     suspiciousWeeks,

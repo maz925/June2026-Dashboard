@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM Financial</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-11-28-visual">
+  <link rel="stylesheet" href="styles.css?v=2026-11-28-dd">
 </head>
 <body class="dashboard-pending">
   <header class="topbar">
@@ -105,8 +105,10 @@
     </section>
 
     <section class="status-legend" aria-label="Status legend">
-      <span><span class="status green">GREEN</span> Realistic DD met and Realistic POS % met.</span>
-      <span><span class="status red">RED</span> The badge names whether DD, POS, or both missed the Realistic target.</span>
+      <span><span class="status red">Below floor</span> DD is under Floor.</span>
+      <span><span class="status amber">Floor met</span> DD is at Floor and under Target 1.</span>
+      <span><span class="status green">Target 1 met</span> DD is at Target 1 and under Target 2.</span>
+      <span><span class="status gold">★ Stretch hit</span> DD is at Target 2. POS has its own badge.</span>
     </section>
 
     <section class="report-downloader" aria-label="Hapana report downloader">
@@ -155,7 +157,7 @@
     <section class="view" id="targetsView">
       <div class="section-heading">
         <h2>Targets</h2>
-        <p>Current baseline and dynamic targets by club.</p>
+        <p>Weekly DD Floor, Target 1 and Target 2, ex GST, effective 30 Nov 2026. POS targets are unchanged.</p>
       </div>
       <div class="target-grid" id="targetGrid"></div>
     </section>
@@ -198,8 +200,9 @@
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
   <script src="auth.js?v=2026-11-28-allowlist"></script>
-  <script src="dashboard-logic.js?v=2026-11-27-review"></script>
+  <script src="dd-targets.js?v=2026-11-28-dd"></script>
+  <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="app.js?v=2026-11-27-review"></script>
+  <script src="app.js?v=2026-11-28-dd"></script>
 </body>
 </html>
