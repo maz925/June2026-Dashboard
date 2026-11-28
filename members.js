@@ -70,6 +70,35 @@ function setText(selector, value) {
   if (node) node.textContent = value;
 }
 
+function clubAsAtLabel(row) {
+  const value = row?.dateTo || state.data.dateTo;
+  if (!value) return "Unknown";
+  try {
+    return formatDate(parseHapanaDate(value));
+  } catch (error) {
+    return value;
+  }
+}
+
+function pageAsAt(data) {
+  if (data?.dataAsAt) return data.dataAsAt;
+  const dates = (data?.clubs || []).map((row) => row.dateTo).filter(Boolean);
+  const oldest = dates.sort((a, b) => hapanaSortKey(a).localeCompare(hapanaSortKey(b)))[0] || data?.dateTo;
+  return hapanaToAsAt(oldest) || data?.updated;
+}
+
+function hapanaSortKey(value) {
+  const match = String(value || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return "";
+  return `${match[3]}${match[2].padStart(2, "0")}${match[1].padStart(2, "0")}`;
+}
+
+function hapanaToAsAt(value) {
+  const match = String(value || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!match) return null;
+  return `${match[3]}-${match[2].padStart(2, "0")}-${match[1].padStart(2, "0")}T00:00:00+11:00`;
+}
+
 function profileNote(row) {
   const packages = row.movement?.currentMonthToDate?.newSales || 0;
   const profiles = currentMonthNewMemberships(row);
@@ -284,7 +313,7 @@ function renderSource() {
   };
   setText("#connectionStatus", statuses[state.connection]);
   setText("#sourceName", state.data.source || "Hapana Core Membership Detail");
-  window.DashboardUI?.paintFreshness(state.data.updated, MEMBER_APP_VERSION);
+  window.DashboardUI?.paintFreshness(pageAsAt(state.data), MEMBER_APP_VERSION);
 }
 
 function renderMetrics() {
@@ -371,8 +400,12 @@ function renderCancellationForecast() {
 
 function renderPeriod() {
   const { dateFrom, dateTo } = state.data;
+  const clubDates = [...new Set(visibleClubs().map((row) => row.dateTo).filter(Boolean))];
   if (dateFrom && dateTo) {
-    setText("#memberPeriod", `${formatDate(parseHapanaDate(dateFrom))} to ${formatDate(parseHapanaDate(dateTo))}`);
+    const range = `${formatDate(parseHapanaDate(dateFrom))} to ${formatDate(parseHapanaDate(dateTo))}`;
+    setText("#memberPeriod", clubDates.length > 1
+      ? `${range}. Each club keeps its own as-at date; this page uses the oldest.`
+      : range);
   } else {
     setText("#memberPeriod", "Run /api/member-metrics to load the first month");
   }
@@ -407,6 +440,7 @@ function renderSummary() {
         <span><span class="mini-label">Current Suspended</span><strong class="mini-value">${number.format(row.suspensions || 0)}</strong></span>
         <span><span class="mini-label">NMM MTD</span><strong class="mini-value ${movementClass(netMemberMovement(row))}">${formatSigned(netMemberMovement(row))}</strong></span>
       </div>
+      <p class="note">As at ${escapeHtml(clubAsAtLabel(row))}</p>
       ${profileNote(row)}
       ${row.warning ? `<p class="note">${escapeHtml(row.warning)}</p>` : ""}
     </article>
@@ -474,6 +508,7 @@ function renderDetail() {
   body.innerHTML = visibleClubs().map((row) => `
     <tr>
       <td>${escapeHtml(row.club)}</td>
+      <td>${escapeHtml(clubAsAtLabel(row))}</td>
       <td>${number.format(row.activeMembers || 0)}</td>
       <td>${number.format(standardActive(row))}</td>
       <td>${number.format(row.fitnessPassportMembers || 0)}</td>
