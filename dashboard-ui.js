@@ -7,7 +7,7 @@
     "pos-percent": "POS % is POS revenue divided by DD revenue.",
     nmm: "NMM means net member movement: new member profiles created in the period, minus paid cancellations in the same period.",
     utilisation: "Utilisation is class attendance divided by class capacity.",
-    realistic: "The DD gap and the red/green status use the Realistic DD target and the Realistic POS % target.",
+    realistic: "DD status uses Floor, Target 1 and Target 2. The DD gap and the 4-week sum are versus Target 1. POS % still uses the Realistic POS target.",
     packages: "Package counts are membership packages sold or active. One person can hold more than one package, so this is not the same as a count of people.",
     "paid-cancellations": "Paid cancellations are revenue-impacting memberships with a cancel date from the 1st of the month through the as-at date. ARMA and $0 packages are excluded.",
     "scheduled-cancellations": "Scheduled cancellations count memberships whose cancel date falls anywhere in the calendar month, including dates after the as-at day. It is not the same measure as paid cancellations.",

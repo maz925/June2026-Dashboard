@@ -721,28 +721,29 @@
                        "status":  "RED"
                    }
                ],
+    "ddTargetConfig":  "Weekly DD Floor, Target 1 and Target 2 live in dd-targets.js, effective 30 Nov 2026. The ddTarget, realisticDDTarget and stretchDDTarget fields in this file are retired and are not used for status. POS targets are unchanged. Historical week rows still store the DD target that was recorded with that week.",
     "targets":  [
                     {
                         "club":  "Wetherill Park",
-                        "ddTarget":  20000,
+                        "ddTarget":  null,
                         "posTargetPercent":  8,
                         "posTargetDollars":  1600
                     },
                     {
                         "club":  "Bankstown",
-                        "ddTarget":  22000,
+                        "ddTarget":  null,
                         "posTargetPercent":  8,
                         "posTargetDollars":  1760
                     },
                     {
                         "club":  "580G",
-                        "ddTarget":  18000,
+                        "ddTarget":  null,
                         "posTargetPercent":  8,
                         "posTargetDollars":  1440
                     },
                     {
                         "club":  "Woolooware",
-                        "ddTarget":  18000,
+                        "ddTarget":  null,
                         "posTargetPercent":  8,
                         "posTargetDollars":  1440
                     }
@@ -751,8 +752,8 @@
                            {
                                "club":  "Wetherill Park",
                                "rollingAvgDD":  17684.96,
-                               "realisticDDTarget":  19099.75,
-                               "stretchDDTarget":  19807.15,
+                               "realisticDDTarget":  null,
+                               "stretchDDTarget":  null,
                                "rollingAvgPOSPercent":  5.6,
                                "realisticPOSPercentTarget":  8,
                                "stretchPOSPercentTarget":  13.6,
@@ -763,8 +764,8 @@
                            {
                                "club":  "Bankstown",
                                "rollingAvgDD":  21468.88,
-                               "realisticDDTarget":  23186.4,
-                               "stretchDDTarget":  24045.15,
+                               "realisticDDTarget":  null,
+                               "stretchDDTarget":  null,
                                "rollingAvgPOSPercent":  8.3,
                                "realisticPOSPercentTarget":  8.3,
                                "stretchPOSPercentTarget":  16.3,
@@ -775,8 +776,8 @@
                            {
                                "club":  "580G",
                                "rollingAvgDD":  13883.92,
-                               "realisticDDTarget":  14994.63,
-                               "stretchDDTarget":  15549.99,
+                               "realisticDDTarget":  null,
+                               "stretchDDTarget":  null,
                                "rollingAvgPOSPercent":  6.8,
                                "realisticPOSPercentTarget":  8,
                                "stretchPOSPercentTarget":  14.8,
@@ -787,8 +788,8 @@
                            {
                                "club":  "Woolooware",
                                "rollingAvgDD":  12830.42,
-                               "realisticDDTarget":  13856.86,
-                               "stretchDDTarget":  14370.07,
+                               "realisticDDTarget":  null,
+                               "stretchDDTarget":  null,
                                "rollingAvgPOSPercent":  2.7,
                                "realisticPOSPercentTarget":  8,
                                "stretchPOSPercentTarget":  10.7,
