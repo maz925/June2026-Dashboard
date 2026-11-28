@@ -108,11 +108,28 @@
     </section>
   </main>
 
+  <div id="chartLightbox" class="chart-lightbox" hidden>
+    <div class="chart-lightbox-backdrop" data-close="backdrop"></div>
+    <div id="chartLightboxDialog" class="chart-lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="chartLightboxTitle" tabindex="-1">
+      <div class="chart-lightbox-bar">
+        <h2 id="chartLightboxTitle">Chart</h2>
+        <p id="chartLightboxStatus" class="chart-lightbox-status"></p>
+        <div class="chart-lightbox-actions">
+          <button type="button" data-step="-1" aria-label="Previous chart">Previous</button>
+          <button type="button" data-step="1" aria-label="Next chart">Next</button>
+          <button type="button" data-close="button" aria-label="Close enlarged chart">Close</button>
+        </div>
+      </div>
+      <div id="chartLightboxBody" class="chart-lightbox-body"></div>
+      <p id="chartLightboxTip" class="chart-tooltip" hidden></p>
+    </div>
+  </div>
+
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
   <script src="auth.js?v=2026-11-28-allowlist"></script>
   <script src="dashboard-logic.js?v=2026-11-27-review"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="graphs.js?v=2026-11-27-review"></script>
+  <script src="graphs.js?v=2026-11-28-lightbox"></script>
 </body>
 </html>

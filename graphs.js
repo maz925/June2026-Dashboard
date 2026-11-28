@@ -210,7 +210,7 @@ function renderGraphs() {
     .join("");
 }
 
-function renderClubGraph(club, rows, graphType) {
+function renderClubGraph(club, rows, graphType, options = {}) {
   const isYoy = graphType === "yoy";
   if (!rows.length) {
     return `
@@ -245,17 +245,22 @@ function renderClubGraph(club, rows, graphType) {
         { key: "ddActual", label: "DD", color: "#1c2128" },
         { key: "posActual", label: "POS", color: "#d0121a" }
       ];
+  const title = `${club} ${isYoy ? "year-on-year" : "YTD"} ${isCumulative ? "cumulative" : "weekly"} DD and POS`;
   const chart = lineChart({
     rows: chartRows,
     series,
-    title: `${club} ${isYoy ? "year-on-year" : "YTD"} ${isCumulative ? "cumulative" : "weekly"} DD and POS`
+    title,
+    width: options.width,
+    height: options.height
   });
+  const expandable = !options.enlarged;
 
   return `
-    <article class="graph-card">
+    <article class="graph-card${expandable ? " is-expandable" : ""}"${expandable ? ` tabindex="0" role="button" data-club="${escapeHtml(club)}" data-graph="${graphType}" aria-label="Enlarge chart: ${escapeHtml(title)}"` : ""}>
       <div class="trend-head">
         <h3>${escapeHtml(club)}</h3>
         <p>${formatMoney(ddTotal)} DD | ${formatMoney(posTotal)} POS | ${ddTotal ? number.format((posTotal / ddTotal) * 100) : "0"}% POS</p>
+        ${expandable ? `<span class="expand-icon" aria-hidden="true">Expand</span>` : ""}
       </div>
       <div class="trend-chart">${chart}</div>
       ${gapNotes(rows)}
@@ -438,12 +443,12 @@ function cumulativeYoyRows(rows) {
   });
 }
 
-function lineChart({ rows, series, title }) {
+function lineChart({ rows, series, title, width = 980, height = 360 }) {
   const posSeries = series.filter((item) => /pos/i.test(item.key));
   const ddSeries = series.filter((item) => !posSeries.includes(item));
   const split = Boolean(posSeries.length && ddSeries.length);
-  const width = 980;
-  const height = 360;
+  const dark = document.documentElement.dataset.theme === "dark";
+  series = series.map((item) => item.color === "#1c2128" && dark ? { ...item, color: "#f4f6f8" } : item);
   const pad = { top: 20, right: split ? 84 : 28, bottom: 68, left: 84 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
@@ -458,7 +463,7 @@ function lineChart({ rows, series, title }) {
   const yFor = (value, max) => pad.top + plotHeight - (value / max) * plotHeight;
   const leftTicks = Array.from({ length: Math.floor(leftMax / leftStep) + 1 }, (_, index) => index * leftStep);
   const rightTicks = Array.from({ length: Math.floor(rightMax / rightStep) + 1 }, (_, index) => index * rightStep);
-  const labelIndexes = xLabelIndexes(rows.length);
+  const labelIndexes = xLabelIndexes(rows.length, Math.max(8, Math.floor(width / 72)));
 
   const grid = leftTicks.map((tick) => `
     <line class="trend-grid" x1="${pad.left}" y1="${yFor(tick, leftMax)}" x2="${width - pad.right}" y2="${yFor(tick, leftMax)}"></line>
@@ -511,9 +516,9 @@ function lineChart({ rows, series, title }) {
   `;
 }
 
-function xLabelIndexes(length) {
-  if (length <= 14) return Array.from({ length }, (_, index) => index);
-  const step = Math.ceil(length / 12);
+function xLabelIndexes(length, maxLabels = 12) {
+  if (length <= maxLabels) return Array.from({ length }, (_, index) => index);
+  const step = Math.ceil(length / maxLabels);
   const indexes = [];
   for (let index = 0; index < length; index += step) indexes.push(index);
   if (indexes[indexes.length - 1] !== length - 1) indexes.push(length - 1);
@@ -590,6 +595,148 @@ function escapeHtml(value) {
     "'": "&#39;"
   }[char]));
 }
+
+const chartLightbox = document.querySelector("#chartLightbox");
+const chartLightboxDialog = document.querySelector("#chartLightboxDialog");
+const chartLightboxTitle = document.querySelector("#chartLightboxTitle");
+const chartLightboxBody = document.querySelector("#chartLightboxBody");
+const chartLightboxStatus = document.querySelector("#chartLightboxStatus");
+let chartLightboxOpener = null;
+let chartLightboxIndex = 0;
+let chartLightboxResize = null;
+
+function expandableCharts() {
+  return [...document.querySelectorAll(".graph-card.is-expandable")];
+}
+
+function openChartLightbox(card) {
+  const cards = expandableCharts();
+  const index = cards.indexOf(card);
+  if (index < 0 || !chartLightbox) return;
+  chartLightboxOpener = card;
+  chartLightboxIndex = index;
+  chartLightbox.hidden = false;
+  document.body.classList.add("chart-open");
+  renderEnlargedChart();
+  chartLightbox.querySelector("[data-close='button']")?.focus();
+  if (!chartLightboxResize) {
+    chartLightboxResize = () => {
+      if (!chartLightbox.hidden) renderEnlargedChart();
+    };
+    window.addEventListener("resize", chartLightboxResize);
+  }
+}
+
+function renderEnlargedChart() {
+  const card = expandableCharts()[chartLightboxIndex];
+  if (!card) return closeChartLightbox();
+  const club = card.dataset.club;
+  const graphType = card.dataset.graph;
+  const rows = ytdRows().filter((row) => row.club === club);
+  const size = window.DashboardLogic.enlargedChartSize({
+    width: window.innerWidth,
+    height: window.innerHeight
+  });
+  chartLightboxTitle.textContent = card.querySelector("h3")?.textContent || club;
+  chartLightboxBody.innerHTML = renderClubGraph(club, rows, graphType, {
+    enlarged: true,
+    width: size.chartWidth,
+    height: size.chartHeight
+  });
+  const total = expandableCharts().length;
+  if (chartLightboxStatus) chartLightboxStatus.textContent = `Chart ${chartLightboxIndex + 1} of ${total}`;
+}
+
+function closeChartLightbox() {
+  if (!chartLightbox || chartLightbox.hidden) return;
+  chartLightbox.hidden = true;
+  document.body.classList.remove("chart-open");
+  chartLightboxBody.innerHTML = "";
+  const opener = chartLightboxOpener;
+  chartLightboxOpener = null;
+  opener?.focus();
+}
+
+function stepChart(direction) {
+  const cards = expandableCharts();
+  if (!cards.length) return;
+  chartLightboxIndex = (chartLightboxIndex + direction + cards.length) % cards.length;
+  renderEnlargedChart();
+  chartLightbox.querySelector("[data-close='button']")?.focus();
+}
+
+function lightboxFocusable() {
+  return [...chartLightboxDialog.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+    .filter((node) => !node.disabled && node.offsetParent !== null);
+}
+
+document.addEventListener("click", (event) => {
+  const card = event.target.closest?.(".graph-card.is-expandable");
+  if (!card || chartLightbox?.contains(card)) return;
+  if (event.target.closest("a")) return;
+  openChartLightbox(card);
+});
+
+document.addEventListener("keydown", (event) => {
+  const card = event.target.closest?.(".graph-card.is-expandable");
+  if (card && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    openChartLightbox(card);
+    return;
+  }
+  if (!chartLightbox || chartLightbox.hidden) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeChartLightbox();
+    return;
+  }
+  if (event.key === "ArrowRight") {
+    event.preventDefault();
+    stepChart(1);
+    return;
+  }
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    stepChart(-1);
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const focusable = lightboxFocusable();
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+
+chartLightbox?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-close]")) closeChartLightbox();
+  const step = event.target.closest("[data-step]");
+  if (step) stepChart(Number(step.dataset.step));
+  const dot = event.target.closest?.(".trend-dot");
+  const tip = document.querySelector("#chartLightboxTip");
+  if (dot && tip) {
+    tip.hidden = false;
+    tip.textContent = dot.dataset.tip || dot.querySelector("title")?.textContent || "";
+  }
+});
+
+chartLightboxBody?.addEventListener("mousemove", (event) => {
+  const dot = event.target.closest?.(".trend-dot");
+  const tip = document.querySelector("#chartLightboxTip");
+  if (!tip) return;
+  if (!dot) {
+    tip.hidden = true;
+    return;
+  }
+  tip.hidden = false;
+  tip.textContent = dot.dataset.tip || "";
+});
 
 clubFilter.addEventListener("change", () => {
   syncClubSelection();

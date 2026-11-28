@@ -733,6 +733,93 @@ td.num, th.num { text-align: right; }
   main { width: min(100% - 16px, 1180px); }
 }
 
+.graph-card.is-expandable { cursor: pointer; }
+.graph-card.is-expandable:hover,
+.graph-card.is-expandable:focus-visible { border-color: var(--accent); }
+.expand-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.expand-icon::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  clip-path: polygon(0 40%, 0 0, 40% 0, 40% 14%, 14% 14%, 14% 40%, 60% 40%, 60% 14%, 86% 14%, 86% 40%, 100% 40%, 100% 100%, 60% 100%, 60% 86%, 86% 86%, 86% 60%, 40% 60%, 40% 86%, 14% 86%, 14% 60%, 0 60%);
+}
+
+body.chart-open { overflow: hidden; }
+
+.chart-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+}
+
+.chart-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 15, 19, 0.72);
+}
+
+.chart-lightbox-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(95vw, 1400px);
+  height: 90vh;
+  padding: 16px 18px 18px;
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.chart-lightbox-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.chart-lightbox-bar h2 { flex: 1; }
+.chart-lightbox-status { color: var(--muted); font-size: 0.82rem; font-weight: 700; }
+.chart-lightbox-actions { display: flex; gap: 8px; }
+.chart-lightbox-actions button {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+.chart-lightbox-actions button[data-close] { background: var(--charcoal); color: #fff; border-color: var(--charcoal); }
+.chart-lightbox-body { flex: 1; min-height: 0; overflow: auto; }
+.chart-lightbox-body .graph-card { box-shadow: none; border: 0; padding: 0; height: auto; }
+.chart-lightbox-body .trend-head h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.chart-lightbox-body .trend-chart svg { width: 100%; height: auto; max-height: calc(100vh - 210px); }
+
+@media (max-width: 719px) {
+  .chart-lightbox-dialog {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

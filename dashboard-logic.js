@@ -140,7 +140,21 @@
     });
   }
 
+  function enlargedChartSize({ width, height }) {
+    const phone = width < 720;
+    const frameWidth = phone ? width : Math.round(width * 0.95);
+    const frameHeight = phone ? height : Math.round(height * 0.9);
+    return {
+      phone,
+      frameWidth,
+      frameHeight,
+      chartWidth: Math.max(320, frameWidth - (phone ? 28 : 64)),
+      chartHeight: Math.max(220, frameHeight - (phone ? 132 : 150))
+    };
+  }
+
   return {
+    enlargedChartSize,
     CLUB_ORDER,
     CLUB_LOCATIONS,
     assessPerformance,
