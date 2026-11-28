@@ -1,6 +1,7 @@
 const DEFAULT_HAPANA_BASE_URL = "https://api.hapana.com/v2";
 const { get } = require("@vercel/blob");
 const { authoriseRead } = require("./access");
+const { mergeRevenueHistory } = require("./revenue-history");
 
 const HAPANA_PROXY_VERSION = "hapana-complete-club-weeks-v4-2026-09-24";
 
@@ -37,7 +38,7 @@ module.exports = async function handler(request, response) {
 
     const storedRevenue = await loadStoredWeeklyRevenue();
     if (storedRevenue?.rolling?.length) {
-      const weeklyRows = completeClubWeeks(storedRevenue.rolling.filter(isCompleteRevenueWeek));
+      const weeklyRows = mergeRevenueHistory(completeClubWeeks(storedRevenue.rolling.filter(isCompleteRevenueWeek)));
       response.status(200).json({
         version: HAPANA_PROXY_VERSION,
         source: storedRevenue.source || "Hapana Core Net Revenue Detail",

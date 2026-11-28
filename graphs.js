@@ -70,6 +70,24 @@ async function loadLiveData() {
     console.warn("Revenue graph data could not load.", error);
     state.connection = "fallback";
   }
+  data.rolling = await mergeWorkbookHistory(data.rolling);
+}
+
+async function mergeWorkbookHistory(rolling) {
+  try {
+    const response = await (window.DashboardUI?.fetch || fetch)("/revenue-history.json", { headers: { "Accept": "application/json" } });
+    if (!response.ok) return rolling;
+    const history = await response.json();
+    const extra = Array.isArray(history.rolling) ? history.rolling : [];
+    const seen = new Set((rolling || []).filter((row) => row?.club && row?.weekEnding).map((row) => `${row.club}|${row.weekEnding}`));
+    return [
+      ...(rolling || []),
+      ...extra.filter((row) => row?.club && row?.weekEnding && !seen.has(`${row.club}|${row.weekEnding}`))
+    ];
+  } catch (error) {
+    console.warn("Workbook history could not load.", error);
+    return rolling;
+  }
 }
 
 function initControls() {
