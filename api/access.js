@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { isAllowedGoogleIdentity, parseAllowlist } = require("../google-allowlist");
 
 const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 let certCache = { expires: 0, keys: [] };
@@ -75,13 +76,11 @@ async function verifyGoogleCredential(credential) {
   if (payload.iat && payload.iat > now + 300) throwAuthError("Google sign-in token is not valid yet");
   if (!payload.email_verified) throwAuthError("Google account email is not verified");
 
-  const allowedDomain = (process.env.GOOGLE_ALLOWED_DOMAIN || "").trim().toLowerCase();
-  if (allowedDomain) {
-    const email = String(payload.email || "").toLowerCase();
-    const hostedDomain = String(payload.hd || "").toLowerCase();
-    if (hostedDomain !== allowedDomain && !email.endsWith(`@${allowedDomain}`)) {
-      throwAuthError(`Sign in with a ${allowedDomain} account`);
-    }
+  if (!isAllowedGoogleIdentity(payload, {
+    domains: parseAllowlist(process.env.GOOGLE_ALLOWED_DOMAIN),
+    emails: parseAllowlist(process.env.GOOGLE_ALLOWED_EMAILS)
+  })) {
+    throwAuthError("That Google account is not authorised");
   }
 
   const keys = await googleKeys();

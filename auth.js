@@ -104,9 +104,7 @@
     const profile = parseJwt(result.credential);
     if (!isAllowedProfile(profile)) {
       clearStoredCredential();
-      showAuthError(state.config.allowedDomain
-        ? `Please sign in with a ${state.config.allowedDomain} Google account.`
-        : "That Google account is not authorised.");
+      showAuthError(signInError());
       return;
     }
     state.credential = result.credential;
@@ -126,9 +124,7 @@
       <section class="auth-panel" role="dialog" aria-modal="true" aria-labelledby="authTitle">
         <p class="auth-kicker">UFC GYM Dashboard</p>
         <h1 id="authTitle">Sign in to continue</h1>
-        <p class="auth-note">${state.config.allowedDomain
-          ? `Use your ${escapeHtml(state.config.allowedDomain)} Google account.`
-          : "Use your authorised Google account."}</p>
+        <p class="auth-note">${escapeHtml(signInNote())}</p>
         <div id="googleSignInButton" class="google-sign-in"></div>
         <p id="authError" class="auth-error" role="alert"></p>
       </section>
@@ -190,12 +186,32 @@
     return !profile.exp || profile.exp * 1000 < Date.now() + 60000;
   }
 
+  function allowlist() {
+    const logic = window.GoogleAllowlist;
+    const domains = logic
+      ? logic.parseAllowlist(state.config.allowedDomains || state.config.allowedDomain)
+      : [];
+    const emails = logic ? logic.parseAllowlist(state.config.allowedEmails) : [];
+    return { logic, domains, emails };
+  }
+
+  function signInNote() {
+    const { logic, domains, emails } = allowlist();
+    if (state.config.signInNote) return state.config.signInNote;
+    if (logic) return logic.signInNote(domains, emails);
+    return "Use your authorised Google account.";
+  }
+
+  function signInError() {
+    const { logic, domains, emails } = allowlist();
+    if (logic) return logic.signInError(domains, emails);
+    return "That Google account is not authorised.";
+  }
+
   function isAllowedProfile(profile) {
-    const allowedDomain = String(state.config.allowedDomain || "").trim().toLowerCase();
-    if (!allowedDomain) return true;
-    const hostedDomain = String(profile.hd || "").toLowerCase();
-    const email = String(profile.email || "").toLowerCase();
-    return hostedDomain === allowedDomain || email.endsWith(`@${allowedDomain}`);
+    const { logic, domains, emails } = allowlist();
+    if (!logic) return !String(state.config.allowedDomain || state.config.allowedEmails || "").trim();
+    return logic.isAllowedGoogleIdentity(profile, { domains, emails });
   }
 
   function escapeHtml(value) {

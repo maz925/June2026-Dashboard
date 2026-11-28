@@ -1,3 +1,5 @@
+const { parseAllowlist, signInNote } = require("../google-allowlist");
+
 module.exports = async function handler(request, response) {
   response.setHeader("Access-Control-Allow-Origin", "*");
   response.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
@@ -14,11 +16,16 @@ module.exports = async function handler(request, response) {
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID || "";
+  const allowedDomains = parseAllowlist(process.env.GOOGLE_ALLOWED_DOMAIN);
+  const allowedEmails = parseAllowlist(process.env.GOOGLE_ALLOWED_EMAILS);
   response.status(200).json({
     enabled: Boolean(clientId),
     provider: "google",
     clientId,
-    allowedDomain: process.env.GOOGLE_ALLOWED_DOMAIN || "",
+    allowedDomain: allowedDomains.join(","),
+    allowedDomains,
+    allowedEmails,
+    signInNote: signInNote(allowedDomains, allowedEmails),
     origin: requestOrigin(request)
   });
 };

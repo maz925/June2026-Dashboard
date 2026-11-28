@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { get, put } = require("@vercel/blob");
+const { isAllowedGoogleIdentity, parseAllowlist } = require("../google-allowlist");
 
 const STORAGE_PATH = "view-log.json";
 const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -112,13 +113,11 @@ async function verifyGoogleCredential(credential) {
     throwAuthError("Google account email is not verified");
   }
 
-  const allowedDomain = (process.env.GOOGLE_ALLOWED_DOMAIN || "").trim().toLowerCase();
-  if (allowedDomain) {
-    const email = String(payload.email || "").toLowerCase();
-    const hostedDomain = String(payload.hd || "").toLowerCase();
-    if (hostedDomain !== allowedDomain && !email.endsWith(`@${allowedDomain}`)) {
-      throwAuthError(`Sign in with a ${allowedDomain} account`);
-    }
+  if (!isAllowedGoogleIdentity(payload, {
+    domains: parseAllowlist(process.env.GOOGLE_ALLOWED_DOMAIN),
+    emails: parseAllowlist(process.env.GOOGLE_ALLOWED_EMAILS)
+  })) {
+    throwAuthError("That Google account is not authorised");
   }
 
   const keys = await googleKeys();
