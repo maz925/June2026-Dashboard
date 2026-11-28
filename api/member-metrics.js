@@ -5,11 +5,12 @@ const {
   downloadCoreReportCsv,
   requestWithCookies
 } = require("./core-report.js");
+const { authoriseRead, authoriseMutation } = require("./access");
+const { assembleMemberSnapshot, pendingStoragePath: monthPendingPath, PUBLISHED_PATH } = require("./member-snapshot");
 
 const DEFAULT_HAPANA_BASE_URL = "https://api.hapana.com/v2";
 const MEMBER_METRICS_VERSION = "member-metrics-mtd-v37-2026-10-23";
 const STORAGE_PATH = "member-metrics.json";
-const PENDING_STORAGE_PREFIX = "member-metrics-pending";
 const REVENUE_STORAGE_PATH = "weekly-revenue.json";
 const TIME_ZONE = "Australia/Sydney";
 
@@ -36,14 +37,15 @@ module.exports = async function handler(request, response) {
   }
 
   try {
-    assertCronAccess(request);
-
     const url = new URL(request.url, `https://${request.headers.host || "localhost"}`);
     if (url.searchParams.get("stored") === "1") {
+      if (!(await authoriseRead(request, response))) return;
       const stored = await loadExistingMemberMetrics();
       response.status(200).json(stored || emptyPayload());
       return;
     }
+
+    if (!(await authoriseMutation(request, response))) return;
 
     const window = monthWindow(url.searchParams);
     const debug = url.searchParams.get("debug");
@@ -73,10 +75,13 @@ module.exports = async function handler(request, response) {
     const samples = [];
     const existing = await loadExistingMemberMetrics();
     const pending = await loadPendingMemberMetrics(window);
-    const candidates = [existing, pending]
-      .filter((payload) => payload?.dateFrom === window.dateFrom && payload?.dateTo === window.dateTo)
-      .sort((a, b) => (b.clubs?.length || 0) - (a.clubs?.length || 0));
-    const existingClubs = candidates[0]?.clubs || [];
+    const carried = assembleMemberSnapshot({
+      window,
+      published: existing,
+      pending,
+      newRows: []
+    });
+    const existingClubs = carried.clubs;
 
     await Promise.all(targetLocations.map(async (locationConfig) => {
       const { club, location } = locationConfig;
@@ -151,41 +156,53 @@ module.exports = async function handler(request, response) {
       throw new Error(`No member rows were calculated. Failures: ${JSON.stringify(failures)}`);
     }
 
-    const clubs = mergeClubRows(existingClubs, rows);
+    const snapshot = assembleMemberSnapshot({
+      window,
+      published: existing,
+      pending,
+      newRows: rows.map((row) => ({
+        ...row,
+        dateFrom: window.dateFrom,
+        dateTo: window.dateTo,
+        monthKey: window.monthKey
+      }))
+    });
+    const clubs = snapshot.clubs;
 
     const payload = {
       version: MEMBER_METRICS_VERSION,
       source: source === "core" ? "Hapana Core Membership Detail" : "Hapana Public API Clients",
       updated: new Date().toISOString(),
-      dateFrom: window.dateFrom,
-      dateTo: window.dateTo,
-      monthKey: window.monthKey,
+      dateFrom: snapshot.dateFrom,
+      dateTo: snapshot.dateTo,
+      dataAsAt: snapshot.dataAsAt,
+      monthKey: snapshot.monthKey,
       reportingWeek,
       clubs,
       totals: totalRows(clubs),
       failures
     };
 
-    const missingClubs = LOCATIONS
-      .map(({ club }) => club)
-      .filter((club) => !clubs.some((row) => row.club === club));
-    const qualityIssues = clubs
-      .filter((row) => row.warning || row.fallback)
-      .map((row) => ({ club: row.club, warning: row.warning || "Only fallback active-member data was returned" }));
-    const complete = missingClubs.length === 0 && qualityIssues.length === 0;
-    const storagePath = complete ? STORAGE_PATH : pendingStoragePath(window);
-    const blob = await put(storagePath, JSON.stringify(payload, null, 2), {
+    const storedBody = JSON.stringify(payload, null, 2);
+    const blobOptions = {
       access: "private",
       allowOverwrite: true,
       contentType: "application/json"
-    });
+    };
+    let blob = null;
+    if (snapshot.complete) {
+      blob = await put(PUBLISHED_PATH, storedBody, blobOptions);
+      await put(snapshot.pendingPath, storedBody, blobOptions);
+    } else {
+      blob = await put(snapshot.pendingPath, storedBody, blobOptions);
+    }
 
     response.status(failures.length ? 207 : 200).json({
       ...payload,
-      stored: complete,
-      pending: !complete,
-      missingClubs,
-      qualityIssues,
+      stored: snapshot.complete,
+      pending: !snapshot.complete,
+      missingClubs: snapshot.missingClubs,
+      qualityIssues: snapshot.qualityIssues,
       blobUrl: blob?.url || null
     });
   } catch (error) {
@@ -218,9 +235,7 @@ async function loadPendingMemberMetrics(window) {
 }
 
 function pendingStoragePath(window) {
-  const from = String(window.dateFrom || "").replace(/[^0-9]/g, "-");
-  const to = String(window.dateTo || "").replace(/[^0-9]/g, "-");
-  return `${PENDING_STORAGE_PREFIX}-${from}-${to}.json`;
+  return monthPendingPath(window);
 }
 
 async function loadReportingWeek(dateTo) {
