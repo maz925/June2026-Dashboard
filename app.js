@@ -282,18 +282,25 @@ function enrichRollingRows(rows) {
   return rows.map((row) => {
     const fixed = fixedByClub[row.club] || {};
     const dynamic = dynamicByClub[row.club] || {};
-    const ddTarget = dynamic.realisticDDTarget || fixed.ddTarget || row.ddTarget || null;
+    const weekly = window.DDTargets?.forClub(row.club, row.weekEnding);
+    const ddTarget = weekly ? weekly.target1 : (dynamic.realisticDDTarget || fixed.ddTarget || row.ddTarget || null);
     const targetPercent = dynamic.realisticPOSPercentTarget || fixed.posTargetPercent || row.targetPercent || null;
-    const ddGap = hasValue(row.ddActual) && hasValue(ddTarget) ? round2(row.ddActual - ddTarget) : row.ddGap;
+    const ddResult = weekly ? window.DDTargets.tier(row.ddActual, weekly) : null;
+    const ddGap = ddResult?.gapToTarget1 != null
+      ? ddResult.gapToTarget1
+      : hasValue(row.ddActual) && hasValue(ddTarget) ? round2(row.ddActual - ddTarget) : row.ddGap;
     const posPercent = hasValue(row.posPercent)
       ? row.posPercent
       : row.ddActual ? round1((row.posActual / row.ddActual) * 100) : null;
-    const status = hasRevenue(row) && hasValue(ddGap) && hasValue(targetPercent)
-      ? ddGap >= 0 && posPercent >= targetPercent ? "GREEN" : "RED"
-      : row.status;
+    const status = ddResult?.level || row.status;
 
     return {
       ...row,
+      ddFloor: weekly?.floor ?? null,
+      ddTarget1: weekly?.target1 ?? ddTarget,
+      ddTarget2: weekly?.target2 ?? null,
+      ddLevel: ddResult?.level || "",
+      ddLabel: ddResult?.label || "",
       ddTarget,
       ddGap,
       posPercent,
@@ -497,7 +504,7 @@ function renderMetrics() {
   const isTargetView = state.view === "targets";
   const hasAnyRevenue = rows.some(hasRevenue);
   const totalDD = isTargetView
-    ? targetRows.reduce((sum, row) => sum + (row.ddTarget || 0), 0)
+    ? targetRows.reduce((sum, row) => sum + (window.DDTargets?.forClub(row.club, "2026-11-30")?.target1 || 0), 0)
     : rows.reduce((sum, row) => sum + (row.ddActual || 0), 0);
   const totalPOS = isTargetView
     ? targetRows.reduce((sum, row) => sum + (row.posTargetDollars || 0), 0)
@@ -544,7 +551,15 @@ function paintFinancialKpis(isTargetView) {
       : `${diff > 0 ? "+" : ""}${number.format(diff)} pp vs prior week`;
     return { label: isTargetView ? "Target" : label, direction: isTargetView ? "flat" : direction };
   };
-  window.DashboardUI.kpiFoot("#totalDD", { ...change("dd", true), values: points.map((point) => point.dd) });
+  const viewRows = isTargetView ? [] : metricRows().filter(hasRevenue);
+  const targetGap = viewRows.reduce((sum, row) => sum + (Number(row.ddGap) || 0), 0);
+  const ddFoot = isTargetView
+    ? { label: "Target 1", direction: "flat" }
+    : {
+        label: viewRows.length ? `${targetGap > 0 ? "+" : ""}${formatMoney(targetGap)} vs Target 1` : "",
+        direction: targetGap > 0 ? "up" : targetGap < 0 ? "down" : "flat"
+      };
+  window.DashboardUI.kpiFoot("#totalDD", { ...ddFoot, values: points.map((point) => point.dd) });
   window.DashboardUI.kpiFoot("#totalPOS", { ...change("pos", true), values: points.map((point) => point.pos) });
   window.DashboardUI.kpiFoot("#totalRevenue", { ...change("revenue", true), values: points.map((point) => point.revenue) });
   window.DashboardUI.kpiFoot("#avgPOS", { ...change("posPercent", false), values: points.map((point) => point.posPercent) });
@@ -582,20 +597,21 @@ function renderSummary() {
     const totalPOS = rows.reduce((sum, row) => sum + (row.posActual || 0), 0);
     const ddGap = rows.reduce((sum, row) => sum + (hasRevenue(row) ? row.ddGap || 0 : 0), 0);
     const posPercent = totalDD ? (totalPOS / totalDD) * 100 : null;
-    const redWeeks = rows.filter((row) => row.status === "RED").length;
-    const greenWeeks = rows.filter((row) => row.status === "GREEN").length;
+    const belowFloor = rows.filter((row) => row.ddLevel === "red").length;
+    const floorOnly = rows.filter((row) => row.ddLevel === "amber").length;
+    const hitTarget = rows.filter((row) => row.ddLevel === "green" || row.ddLevel === "gold").length;
 
     return `
     <article class="club-card">
       <div class="card-head">
         <span class="club-name">${club}</span>
-        <span class="status ${redWeeks > greenWeeks ? "red" : "green"}">${redWeeks} red / ${greenWeeks} green</span>
+        <span class="status ${belowFloor ? "red" : floorOnly ? "amber" : "green"}">${[belowFloor ? `${belowFloor} below floor` : "", floorOnly ? `${floorOnly} floor only` : "", hitTarget ? `${hitTarget} at Target 1+` : ""].filter(Boolean).join(" · ") || "No DD weeks"}</span>
       </div>
       <div class="mini-grid">
         <span><span class="mini-label">Total DD</span><strong class="mini-value">${formatMoney(totalDD)}</strong></span>
         <span><span class="mini-label">Total POS</span><strong class="mini-value">${formatMoney(totalPOS)}</strong></span>
         <span><span class="mini-label">POS %</span><strong class="mini-value">${formatPercent(posPercent)}</strong></span>
-        <span><span class="mini-label">DD Gap vs Realistic</span><strong class="mini-value ${gapClass(ddGap)}">${formatMoney(ddGap)}</strong></span>
+        <span><span class="mini-label">DD gap vs Target 1</span><strong class="mini-value ${gapClass(ddGap)}">${formatMoney(ddGap)}</strong></span>
       </div>
     </article>
     `;
@@ -612,19 +628,16 @@ function performanceFor(row) {
 
 function performanceMessage(row, assessment) {
   if (!hasRevenue(row)) return "Revenue has not been entered for this reportable week yet.";
-  if (assessment.status === "GREEN") {
-    return assessment.aboveStretch
-      ? `On track against Realistic DD and the Realistic POS target of ${formatPercent(row.targetPercent)}. POS % ${formatPercent(row.posPercent)} is also above the stretch POS target.`
-      : `On track: DD is at or above Realistic DD and POS % is at or above the Realistic POS target of ${formatPercent(row.targetPercent)}.`;
-  }
   const parts = [];
-  if (assessment.missed.includes("DD")) {
-    parts.push(`DD missed Realistic DD (${formatMoney(row.ddActual)} vs ${formatMoney(row.ddTarget)}, gap ${formatGap(row)})`);
+  if (row.ddLabel) {
+    parts.push(`DD ${formatMoney(row.ddActual)} is ${row.ddLabel} (Floor ${formatMoney(row.ddFloor)}, Target 1 ${formatMoney(row.ddTarget1)}, Target 2 ${formatMoney(row.ddTarget2)}). Gap vs Target 1 ${formatGap(row)}.`);
   }
-  if (assessment.missed.includes("POS")) {
-    parts.push(`POS % ${formatPercent(row.posPercent)} missed the Realistic POS target of ${formatPercent(row.targetPercent)}`);
+  if (assessment.posMiss) {
+    parts.push(`POS % ${formatPercent(row.posPercent)} is below the Realistic POS target of ${formatPercent(row.targetPercent)}.`);
+  } else if (hasValue(row.targetPercent)) {
+    parts.push(`POS % ${formatPercent(row.posPercent)} met the Realistic POS target of ${formatPercent(row.targetPercent)}.`);
   }
-  return parts.length ? `${parts.join(". ")}.` : "Red status, but the missed target could not be identified.";
+  return parts.join(" ");
 }
 
 function renderLatest() {
@@ -639,13 +652,14 @@ function renderLatest() {
       <article class="latest-card">
         <div class="card-head">
           <span class="club-name">${escapeHtml(row.club)}</span>
-          <span class="status ${statusClass(assessment.status)}">${escapeHtml(assessment.badge)}</span>
+          <span class="status ${statusClass(assessment.ddLevel || assessment.status)}">${escapeHtml(assessment.ddLabel || assessment.badge)}</span>
+          ${assessment.posKnown ? `<span class="status ${assessment.posMiss ? "red" : "green"}">${assessment.posMiss ? "POS below target" : "POS met"}</span>` : ""}
         </div>
         <div class="mini-grid">
           <span><span class="mini-label">Revenue Period</span><strong class="mini-value">${escapeHtml(cycle.period)}</strong></span>
           <span><span class="mini-label">Reportable From</span><strong class="mini-value">${escapeHtml(cycle.availableFromText)}</strong></span>
           <span><span class="mini-label">DD Actual</span><strong class="mini-value">${formatMoney(row.ddActual)}</strong></span>
-          <span><span class="mini-label">DD Gap vs Realistic</span><strong class="mini-value ${gapDisplayClass(row)}">${formatGap(row)}</strong></span>
+          <span><span class="mini-label">DD gap vs Target 1</span><strong class="mini-value ${gapDisplayClass(row)}">${formatGap(row)}</strong></span>
           <span><span class="mini-label">POS Actual</span><strong class="mini-value">${formatMoney(row.posActual)}</strong></span>
           <span><span class="mini-label">POS % vs Realistic</span><strong class="mini-value">${formatPercent(row.posPercent)}</strong></span>
         </div>
@@ -657,41 +671,30 @@ function renderLatest() {
 }
 
 function renderTargets() {
-  const fixedByClub = Object.fromEntries((data.targets || []).map((row) => [row.club, row]));
-  const rows = visible(data.dynamicTargets || []);
+  const set = window.DDTargets?.forWeek("2026-11-30");
+  const clubs = window.DashboardLogic.CLUB_ORDER.filter((club) => isAllClubsSelected() || selectedClubNames().includes(club));
   const container = document.querySelector("#targetGrid");
 
-  container.innerHTML = rows.map((row) => {
-    const fixed = fixedByClub[row.club] || {};
+  container.innerHTML = clubs.map((club) => {
+    const targets = set?.clubs?.[club];
+    const pos = (data.dynamicTargets || []).find((row) => row.club === club) || {};
     return `
       <article class="target-card">
         <div class="card-head">
-          <span class="club-name">${row.club}</span>
-          <span class="status amber">target</span>
+          <span class="club-name">${escapeHtml(club)}</span>
+          <span class="status amber">ex GST</span>
         </div>
         <div class="mini-grid">
-          <span><span class="mini-label">Baseline DD</span><strong class="mini-value">${formatMoney(fixed.ddTarget)}</strong></span>
-          <span><span class="mini-label">Rolling Avg DD</span><strong class="mini-value">${formatMoney(row.rollingAvgDD)}</strong></span>
-          <span><span class="mini-label">Realistic DD</span><strong class="mini-value">${formatMoney(row.realisticDDTarget)}</strong></span>
-          <span><span class="mini-label">Stretch DD</span><strong class="mini-value">${formatMoney(row.stretchDDTarget)}</strong></span>
-          <span><span class="mini-label">Realistic POS</span><strong class="mini-value">${formatPercent(row.realisticPOSPercentTarget)}</strong></span>
-          <span><span class="mini-label">Stretch POS</span><strong class="mini-value">${formatPercent(row.stretchPOSPercentTarget)}</strong></span>
+          <span><span class="mini-label">Floor</span><strong class="mini-value">${formatMoney(targets?.floor)}</strong></span>
+          <span><span class="mini-label">Target 1</span><strong class="mini-value">${formatMoney(targets?.target1)}</strong></span>
+          <span><span class="mini-label">Target 2</span><strong class="mini-value">${formatMoney(targets?.target2)}</strong></span>
+          <span><span class="mini-label">Realistic POS</span><strong class="mini-value">${formatPercent(pos.realisticPOSPercentTarget)}</strong></span>
+          <span><span class="mini-label">Stretch POS</span><strong class="mini-value">${formatPercent(pos.stretchPOSPercentTarget)}</strong></span>
         </div>
-        <p class="note">${escapeHtml(targetCardNote(row, fixed))}</p>
+        <p class="note">${escapeHtml(`${set?.label || "Weekly DD targets"}. These are targets, not actuals. Below floor is red, floor met but under Target 1 is amber, Target 1 met is green, and Target 2 met is gold and labelled Stretch hit. The DD gap and the 4-week sum use Target 1. POS targets are unchanged.`)}</p>
       </article>
     `;
   }).join("");
-}
-
-function targetCardNote(row, fixed) {
-  const parts = [
-    `These are targets, not actuals. DD gap and red/green status compare actuals with Realistic DD (${formatMoney(row.realisticDDTarget)}) and Realistic POS % (${formatPercent(row.realisticPOSPercentTarget)}).`,
-    `Stretch POS % is ${formatPercent(row.stretchPOSPercentTarget)}.`
-  ];
-  if (window.DashboardLogic.stretchBelowBaseline(row, fixed)) {
-    parts.push(`Stretch DD ${formatMoney(row.stretchDDTarget)} is below the baseline DD of ${formatMoney(fixed.ddTarget)}. Stored targets were not changed.`);
-  }
-  return parts.join(" ");
 }
 
 function renderRevenueTrend() {
@@ -840,7 +843,7 @@ function renderHistory() {
       ${historyHeader("available", "Reportable from")}
       ${historyHeader("club", "Club")}
       ${historyHeader("dd", "DD actual")}
-      ${historyHeader("gap", "DD gap vs Realistic")}
+      ${historyHeader("gap", "DD gap vs Target 1")}
       ${historyHeader("pos", "POS actual")}
       ${historyHeader("percent", "POS %")}
       ${historyHeader("status", "Status")}
@@ -869,7 +872,7 @@ function renderHistory() {
       gap,
       pos,
       percent: dd ? pos / dd * 100 : 0,
-      status: group.filter((row) => performanceFor(row).status === "RED").length
+      status: group.filter((row) => row.ddLevel === "red" || row.ddLevel === "amber").length
     }[state.historySort.key];
   };
   const groups = [...rows.reduce((map, row) => {
@@ -896,7 +899,7 @@ function renderHistory() {
           <td class="${gapDisplayClass(row)}">${formatGap(row)}</td>
           <td>${formatMoney(row.posActual)}</td>
           <td>${formatPercent(row.posPercent)}</td>
-          <td><span class="status ${statusClass(assessment.status)}">${escapeHtml(assessment.badge)}</span></td>
+          <td><span class="status ${statusClass(assessment.ddLevel || assessment.status)}">${escapeHtml(assessment.badge)}</span></td>
         </tr>`;
     }).join("");
     const totalDD = group.reduce((sum, row) => sum + (row.ddActual || 0), 0);
@@ -941,7 +944,7 @@ function renderFinancialComparison() {
     const row = data.rolling.find((item) => item.weekEnding === week && isCompleteRevenueWeek(item));
     return row ? rowPeriod(row).period : reportingCycle(week).period;
   };
-  setText("#financialComparisonNote", `${clubs.join(", ")} · Current means the latest available completed week. ${!current || !previous ? "A week is unavailable if any selected club is missing DD or POS data. " : ""}POS % is POS divided by DD; its change is in percentage points.`);
+  setText("#financialComparisonNote", `${clubs.join(", ")} · Current means the latest available completed week. ${!current || !previous ? "A week is unavailable if any selected club is missing DD or POS data. " : ""}DD vs Target 1 is each club's DD actual minus Target 1. POS % is POS divided by DD; its change is in percentage points.`);
   const signed = (value, format) => `${value > 0 ? "+" : ""}${format(value)}`;
   const metrics = [
     { key: "dd", label: "DD Revenue" },
@@ -960,7 +963,9 @@ function renderFinancialComparison() {
       const direction = !change ? "Unavailable" : change.difference > 0 ? "Up" : change.difference < 0 ? "Down" : "No change";
       const changeText = !change ? "—" : metric.ratio ? `${signed(change.difference, (value) => number.format(value))} pp` : signed(change.difference, formatMoney);
       return `<tr><th scope="row">${metric.label}</th><td>${display(before)}</td><td>${display(after)}</td><td class="${change ? gapClass(change.difference) : "muted-value"}">${changeText}</td><td>${metric.ratio ? "—" : !change ? "—" : change.percent === null ? "N/A (last week was zero)" : signed(change.percent, formatPercent)}</td><td>${direction}</td></tr>`;
-    }).join("")}</tbody></table>`;
+    }).join("")}
+    <tr><th scope="row">DD vs Target 1</th><td>${targetGapCell(previousWeek, previous, clubs)}</td><td>${targetGapCell(currentWeek, current, clubs)}</td><td colspan="3">Sum of DD actual minus Target 1. Floor and Target 2 are on the Targets tab and the club graphs.</td></tr>
+    </tbody></table>`;
 }
 
 function render() {
@@ -974,23 +979,38 @@ function render() {
   renderAttentionPanel();
 }
 
+function targetGapCell(weekEnding, totals, clubs) {
+  if (!totals) return "Unavailable";
+  const target = clubs.reduce((sum, club) => {
+    const row = data.rolling.find((item) => item.weekEnding === weekEnding && item.club === club);
+    return sum + (Number(row?.ddTarget1) || 0);
+  }, 0);
+  const gap = totals.dd - target;
+  return `<span class="${gapClass(gap)}">${gap > 0 ? "+" : ""}${formatMoney(gap)}</span>`;
+}
+
 function renderAttentionPanel() {
   const latest = visible(reportableRows()).filter(hasRevenue);
   const items = [];
-  const misses = latest.map((row) => ({ row, assessment: performanceFor(row) })).filter((item) => item.assessment.status === "RED");
-  if (misses.length) {
-    const worst = [...misses].sort((a, b) => (a.row.ddGap || 0) - (b.row.ddGap || 0))[0];
-    const detail = misses.map((item) => `${item.row.club} missed ${item.assessment.missed.join(" and ") || "a target"}`).join("; ");
-    items.push({ tone: "bad", text: `${detail}. Largest Realistic DD gap is ${worst.row.club} ${formatGap(worst.row)}.` });
-  } else if (latest.length) {
-    items.push({ tone: "good", text: "Latest week: every selected club is on track against Realistic DD and Realistic POS %." });
+  const assessed = latest.map((row) => ({ row, assessment: performanceFor(row) }));
+  const belowFloor = assessed.filter((item) => item.row.ddLevel === "red");
+  const floorOnly = assessed.filter((item) => item.row.ddLevel === "amber");
+  const stretch = assessed.filter((item) => item.row.ddLevel === "gold");
+  const posMiss = assessed.filter((item) => item.assessment.posMiss);
+  if (belowFloor.length) {
+    items.push({ tone: "bad", text: `${belowFloor.map((item) => `${item.row.club} DD ${formatMoney(item.row.ddActual)} is below floor ${formatMoney(item.row.ddFloor)}`).join("; ")}.` });
   }
-  for (const dynamic of data.dynamicTargets || []) {
-    const fixed = (data.targets || []).find((row) => row.club === dynamic.club);
-    if (!fixed || ( !isAllClubsSelected() && !selectedClubNames().includes(dynamic.club))) continue;
-    if (window.DashboardLogic.stretchBelowBaseline(dynamic, fixed)) {
-      items.push({ tone: "watch", text: `${dynamic.club} stretch DD ${formatMoney(dynamic.stretchDDTarget)} is below baseline DD ${formatMoney(fixed.ddTarget)}. Stored targets were not changed.` });
-    }
+  if (floorOnly.length) {
+    items.push({ tone: "watch", text: `${floorOnly.map((item) => `${item.row.club} met floor but is under Target 1 (${formatMoney(item.row.ddActual)} vs ${formatMoney(item.row.ddTarget1)}, gap ${formatGap(item.row)})`).join("; ")}.` });
+  }
+  if (posMiss.length) {
+    items.push({ tone: "bad", text: `${posMiss.map((item) => `${item.row.club} POS % ${formatPercent(item.row.posPercent)} is below the Realistic POS target of ${formatPercent(item.row.targetPercent)}`).join("; ")}.` });
+  }
+  if (stretch.length) {
+    items.push({ tone: "good", text: `${stretch.map((item) => `${item.row.club} Stretch hit (Target 2 ${formatMoney(item.row.ddTarget2)})`).join("; ")}.` });
+  }
+  if (!belowFloor.length && !floorOnly.length && !posMiss.length && latest.length) {
+    items.push({ tone: "good", text: "Latest week: every selected club is at or above Target 1 and met the Realistic POS target." });
   }
   window.DashboardUI?.renderAttention(items);
 }

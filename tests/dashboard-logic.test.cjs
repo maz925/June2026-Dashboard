@@ -2,52 +2,6 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const logic = require("../dashboard-logic.js");
 
-test("status names the target that was missed and does not call a beat stretch a miss", () => {
-  const wetherill = logic.assessPerformance({
-    ddActual: 21000,
-    ddTarget: 19099.75,
-    ddGap: 1900,
-    posPercent: 14.4,
-    targetPercent: 8,
-    stretchPOSPercent: 13.6
-  });
-  assert.equal(wetherill.status, "GREEN");
-  assert.equal(wetherill.aboveStretch, true);
-  assert.deepEqual(wetherill.missed, []);
-
-  const bankstown = logic.assessPerformance({
-    ddActual: 24959,
-    ddTarget: 23186,
-    ddGap: 1773,
-    posPercent: 6,
-    targetPercent: 8.3,
-    stretchPOSPercent: 16.3
-  });
-  assert.equal(bankstown.status, "RED");
-  assert.deepEqual(bankstown.missed, ["POS"]);
-  assert.equal(bankstown.badge, "RED · POS");
-
-  const both = logic.assessPerformance({
-    ddActual: 100,
-    ddTarget: 200,
-    ddGap: -100,
-    posPercent: 2,
-    targetPercent: 8
-  });
-  assert.equal(both.badge, "RED · DD & POS");
-});
-
-test("stretch below baseline is reported without changing the stored numbers", () => {
-  assert.equal(logic.stretchBelowBaseline(
-    { stretchDDTarget: 19807.15 },
-    { ddTarget: 20000 }
-  ), true);
-  assert.equal(logic.stretchBelowBaseline(
-    { stretchDDTarget: 24045 },
-    { ddTarget: 22000 }
-  ), false);
-});
-
 test("period labels drop duplicate ranges and do not call a month a week", () => {
   const periods = logic.presentPeriods([
     { id: "a", label: "Week ending 8 Nov 2026", range: "2 Nov 2026 to 8 Nov 2026", dateFrom: "02/11/2026", dateTo: "08/11/2026", periodMode: "week" },
