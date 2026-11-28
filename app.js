@@ -521,6 +521,33 @@ function renderMetrics() {
   setText("#totalPOS", isTargetView || hasAnyRevenue ? formatMoney(totalPOS) : "Not entered");
   setText("#totalRevenue", isTargetView || hasAnyRevenue ? formatMoney(totalRevenue) : "Not entered");
   setText("#avgPOS", isTargetView || hasAnyRevenue ? formatPercent(avgPOS) : "Not entered");
+  paintFinancialKpis(isTargetView);
+}
+
+function paintFinancialKpis(isTargetView) {
+  if (!window.DashboardUI?.kpiFoot) return;
+  const weeks = availableWeekEndings().slice(0, 8).reverse();
+  const points = weeks.map((weekEnding) => {
+    const rows = visible(rowsForWeeks([weekEnding], { completeOnly: true }));
+    const dd = rows.reduce((sum, row) => sum + (row.ddActual || 0), 0);
+    const pos = rows.reduce((sum, row) => sum + (row.posActual || 0), 0);
+    return { dd, pos, revenue: dd + pos, posPercent: dd ? (pos / dd) * 100 : 0 };
+  });
+  const last = points.at(-1);
+  const previous = points.at(-2);
+  const change = (key, moneyValue) => {
+    if (!last || !previous) return { label: "", direction: "flat" };
+    const diff = last[key] - previous[key];
+    const direction = diff > 0 ? "up" : diff < 0 ? "down" : "flat";
+    const label = moneyValue
+      ? `${diff > 0 ? "+" : ""}${formatMoney(diff)} vs prior week`
+      : `${diff > 0 ? "+" : ""}${number.format(diff)} pp vs prior week`;
+    return { label: isTargetView ? "Target" : label, direction: isTargetView ? "flat" : direction };
+  };
+  window.DashboardUI.kpiFoot("#totalDD", { ...change("dd", true), values: points.map((point) => point.dd) });
+  window.DashboardUI.kpiFoot("#totalPOS", { ...change("pos", true), values: points.map((point) => point.pos) });
+  window.DashboardUI.kpiFoot("#totalRevenue", { ...change("revenue", true), values: points.map((point) => point.revenue) });
+  window.DashboardUI.kpiFoot("#avgPOS", { ...change("posPercent", false), values: points.map((point) => point.posPercent) });
 }
 
 function metricRows() {
@@ -683,10 +710,10 @@ function renderRevenueTrend() {
   const colors = {
     "All Clubs": "#17202a",
     "Selected Clubs": "#17202a",
-    "Bankstown": "#c8112e",
-    "Wetherill Park": "#1f7a4d",
-    "580G": "#2f6fd6",
-    "Woolooware": "#a15c00"
+    "Bankstown": "#d0121a",
+    "Wetherill Park": "#0c6b3c",
+    "580G": "#1d4f91",
+    "Woolooware": "#8a5a00"
   };
 
   const series = chartClubs.map((club) => ({

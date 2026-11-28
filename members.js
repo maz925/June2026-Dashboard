@@ -323,6 +323,15 @@ function renderMetrics() {
   setText("#fitnessPassportMembers", number.format(totals.fitnessPassportMembers || 0));
   setText("#cancellations", number.format(totals.cancellations || 0));
   setText("#suspensions", number.format(totals.suspensions || 0));
+  const series = (totals.dailyActive || []).map((point) => point.active || 0);
+  const last = series.at(-1);
+  const previous = series.at(-2);
+  const diff = Number.isFinite(last) && Number.isFinite(previous) ? last - previous : null;
+  window.DashboardUI?.kpiFoot?.("#activeMembers", {
+    label: diff === null ? "" : `${diff > 0 ? "+" : ""}${number.format(diff)} vs prior day`,
+    direction: diff > 0 ? "up" : diff < 0 ? "down" : "flat",
+    values: series
+  });
 }
 
 function aggregateNewMembers(current, next) {

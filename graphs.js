@@ -236,14 +236,14 @@ function renderClubGraph(club, rows, graphType) {
   const currentYear = parseDate(rows[rows.length - 1].weekEnding).getFullYear();
   const series = isYoy
     ? [
-        { key: "ddActual", label: `${currentYear} DD`, color: "#5b21b6" },
-        { key: "posActual", label: `${currentYear} POS`, color: "#a21caf" },
-        { key: "priorDD", label: `${currentYear - 1} DD`, color: "#d97706", dash: "10 7" },
-        { key: "priorPOS", label: `${currentYear - 1} POS`, color: "#0f766e", dash: "10 7" }
+        { key: "ddActual", label: `${currentYear} DD`, color: "#1c2128" },
+        { key: "posActual", label: `${currentYear} POS`, color: "#d0121a" },
+        { key: "priorDD", label: `${currentYear - 1} DD`, color: "#1d4f91", dash: "10 7" },
+        { key: "priorPOS", label: `${currentYear - 1} POS`, color: "#8a5a00", dash: "10 7" }
       ]
     : [
-        { key: "ddActual", label: "DD", color: "#4c1d95" },
-        { key: "posActual", label: "POS", color: "#a855f7" }
+        { key: "ddActual", label: "DD", color: "#1c2128" },
+        { key: "posActual", label: "POS", color: "#d0121a" }
       ];
   const chart = lineChart({
     rows: chartRows,

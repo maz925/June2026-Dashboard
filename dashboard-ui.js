@@ -34,8 +34,11 @@
     formatAuDate,
     bindDefinitions
   };
+  ui.kpiFoot = kpiFoot;
   window.DashboardUI = ui;
   bindDefinitions(document);
+  installThemeToggle();
+  watchNumericCells();
 
   async function whenAuthorised() {
     if (window.dashboardAuth?.ready) await window.dashboardAuth.ready;
@@ -305,5 +308,73 @@
 
   function escapeAttr(value) {
     return escapeHtml(value);
+  }
+
+  function installThemeToggle() {
+    const stored = localStorage.getItem("ufcgym-theme");
+    if (stored === "dark" || stored === "light") document.documentElement.dataset.theme = stored;
+    const bar = document.querySelector(".topbar .source") || document.querySelector(".topbar");
+    if (!bar || bar.querySelector(".theme-toggle")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "theme-toggle";
+    const paint = () => {
+      const dark = document.documentElement.dataset.theme === "dark";
+      button.textContent = dark ? "Light" : "Dark";
+      button.setAttribute("aria-pressed", String(dark));
+    };
+    button.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("ufcgym-theme", next);
+      paint();
+    });
+    paint();
+    bar.appendChild(button);
+  }
+
+  function watchNumericCells() {
+    const mark = () => {
+      document.querySelectorAll(".table-wrap td").forEach((cell) => {
+        const text = cell.textContent.replace(/\s+/g, " ").trim();
+        const numeric = /^[+\-−]?(?:A\$|\$)?[\d,]+(?:\.\d+)?%?$/.test(text) || text === "—" || text === "-" || /^-?\d+(\.\d+)? pp$/.test(text);
+        cell.classList.toggle("num", numeric);
+      });
+    };
+    mark();
+    if (typeof MutationObserver === "undefined") return;
+    new MutationObserver(mark).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }
+
+  function kpiFoot(selector, { label, direction, values }) {
+    const node = document.querySelector(selector);
+    const card = node?.closest("article");
+    if (!card) return;
+    let foot = card.querySelector(".kpi-foot");
+    if (!foot) {
+      foot = document.createElement("div");
+      foot.className = "kpi-foot";
+      card.appendChild(foot);
+    }
+    const pill = label
+      ? `<span class="variance ${direction || "flat"}">${escapeHtml(label)}</span>`
+      : `<span class="variance flat">No comparison</span>`;
+    foot.innerHTML = `${pill}${sparkSvg(values)}`;
+  }
+
+  function sparkSvg(values) {
+    const series = (values || []).filter((value) => Number.isFinite(value));
+    if (series.length < 2) return "";
+    const width = 76;
+    const height = 28;
+    const min = Math.min(...series);
+    const max = Math.max(...series);
+    const span = max - min || 1;
+    const points = series.map((value, index) => {
+      const x = series.length === 1 ? width / 2 : (index / (series.length - 1)) * (width - 4) + 2;
+      const y = height - 3 - ((value - min) / span) * (height - 8);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    return `<svg class="spark" viewBox="0 0 ${width} ${height}" aria-hidden="true"><path d="M ${points.replace(/ /g, " L ")}"></path></svg>`;
   }
 })();
