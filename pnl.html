@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM P&amp;L</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-11-29-pnl">
+  <link rel="stylesheet" href="styles.css?v=2026-11-29-statement">
 </head>
 <body class="pnl-theme dashboard-pending">
   <header class="topbar">
@@ -39,7 +39,7 @@
 
     <section id="pnlApp" hidden>
       <p id="pnlDisclaimer" class="pnl-disclaimer"></p>
-      <section class="toolbar" aria-label="P&amp;L filters">
+      <section class="toolbar pnl-chart-toolbar" aria-label="P&amp;L filters">
         <label class="filter">
           <span>Clubs</span>
           <select id="clubFilter"></select>
@@ -54,6 +54,31 @@
           </select>
         </label>
       </section>
+      <section class="trend-card pnl-statement" aria-label="Profit and loss statement">
+        <div class="section-heading">
+          <h2>Profit &amp; loss statement</h2>
+          <p id="statementCaption"></p>
+        </div>
+        <div class="toolbar pnl-statement-actions">
+          <label class="filter">
+            <span>Statement club</span>
+            <select id="statementClub"></select>
+          </label>
+          <label class="filter">
+            <span>Statement period</span>
+            <select id="statementPeriod">
+              <option value="week">Last week</option>
+              <option value="4">Last 4 weeks</option>
+              <option value="12" selected>Last 12 weeks</option>
+              <option value="fytd">Financial year to date</option>
+            </select>
+          </label>
+          <button type="button" id="copyStatement">Copy as table</button>
+          <button type="button" id="downloadStatement">Download CSV</button>
+        </div>
+        <div class="table-wrap" id="statementTable"></div>
+        <p class="pnl-statement-note">Costs are modelled weekly averages from Xero P&amp;L Nov 2025–Oct 2026, not live Xero.</p>
+      </section>
       <section class="status-legend" aria-label="Profit status">
         <span><span class="status red">Loss</span> Revenue is more than 2% under accounting breakeven.</span>
         <span><span class="status amber">Breakeven</span> Revenue is within ±2% of accounting breakeven.</span>
@@ -61,7 +86,7 @@
       </section>
       <div id="pnlSummary" class="metrics" aria-label="Profit summary"></div>
       <div id="pnlCharts" class="graph-grid"></div>
-      <section class="trend-card">
+      <section class="trend-card pnl-weekly-detail">
         <div class="section-heading">
           <h2>Weekly detail</h2>
           <p>Latest weeks first. Revenue is DD plus POS, ex GST.</p>
@@ -73,7 +98,7 @@
     <details id="pnlAdmin" class="trend-card" hidden>
       <summary>Update cost model</summary>
       <form id="pnlAdminForm">
-        <p class="note">Paste the private JSON here. It is sent only to the signed-in admin endpoint and is not stored in the page source.</p>
+        <p class="note">Paste the private JSON here. It is sent only to the signed-in admin endpoint and is not stored in the page source. Each club may include an optional lines array.</p>
         <label class="filter">
           <span>Cost model JSON</span>
           <textarea id="pnlAdminJson" rows="8" spellcheck="false" aria-label="Cost model JSON"></textarea>
@@ -104,9 +129,9 @@
   <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
   <script src="auth.js?v=2026-11-28-allowlist"></script>
   <script src="dd-targets.js?v=2026-11-28-dd"></script>
-  <script src="pnl-logic.js?v=2026-11-29-pnl"></script>
+  <script src="pnl-logic.js?v=2026-11-29-statement"></script>
   <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="pnl.js?v=2026-11-29-pnl"></script>
+  <script src="pnl.js?v=2026-11-29-statement"></script>
 </body>
 </html>

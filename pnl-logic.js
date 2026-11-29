@@ -37,13 +37,154 @@
     const set = applicable[0];
     const costs = set?.clubs?.[club];
     if (!set || !costs) return null;
-    return {
+    const resolved = {
       effectiveFrom: set.effectiveFrom,
       notes: set.notes || "",
       fixedCashWeekly: Number(costs.fixedCashWeekly),
       depreciationWeekly: Number(costs.depreciationWeekly),
       variablePct: Number(costs.variablePct)
     };
+    if (Array.isArray(costs.lines)) resolved.lines = costs.lines;
+    return resolved;
+  }
+
+  function resolveLines(costs) {
+    if (Array.isArray(costs?.lines) && costs.lines.length) return costs.lines;
+    const lines = [
+      { section: "cogs", label: "Variable costs", type: "variable", pct: Number(costs?.variablePct) || 0 },
+      { section: "opex", label: "Fixed operating costs", type: "fixed", weekly: Number(costs?.fixedCashWeekly) || 0 }
+    ];
+    if (Number(costs?.depreciationWeekly)) {
+      lines.push({ section: "depreciation", label: "Depreciation", type: "fixed", weekly: Number(costs.depreciationWeekly) });
+    }
+    return lines;
+  }
+
+  function financialYearStart(weekEnding) {
+    const match = String(weekEnding || "").match(/^(\d{4})-(\d{2})-/);
+    if (!match) return "";
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const startYear = month >= 7 ? year : year - 1;
+    return `${startYear}-07-01`;
+  }
+
+  function periodWeekEndings(weekEndings, period) {
+    const endings = [...new Set(weekEndings.filter(Boolean))].sort((a, b) => String(b).localeCompare(String(a)));
+    if (!endings.length) return [];
+    if (period === "fytd") {
+      const start = financialYearStart(endings[0]);
+      return endings.filter((week) => week >= start);
+    }
+    const count = period === "week" ? 1 : Number(period);
+    return endings.slice(0, Number.isFinite(count) && count > 0 ? count : endings.length);
+  }
+
+  function lineAmount(line, revenue, weekCount) {
+    if (line.type === "variable") return round2(Number(line.pct) * revenue);
+    return round2(Number(line.weekly) * weekCount);
+  }
+
+  function clubPeriod(costs, weeks) {
+    const rows = weeks || [];
+    const membership = round2(rows.reduce((sum, week) => sum + Number(week.dd || 0), 0));
+    const merchandise = round2(rows.reduce((sum, week) => sum + Number(week.pos || 0), 0));
+    const revenue = round2(membership + merchandise);
+    const lines = resolveLines(costs).map((line) => ({
+      section: line.section,
+      label: line.label,
+      type: line.type,
+      amount: lineAmount(line, revenue, rows.length)
+    }));
+    const variable = Number(costs?.variablePct);
+    const breakevenFor = (weeklyCosts) => variable >= 0 && variable < 1
+      ? round2(rows.length * weeklyCosts / (1 - variable))
+      : null;
+    return {
+      weekCount: rows.length,
+      membership,
+      merchandise,
+      revenue,
+      lines,
+      cashBreakeven: breakevenFor(Number(costs.fixedCashWeekly)),
+      accountingBreakeven: breakevenFor(Number(costs.fixedCashWeekly) + Number(costs.depreciationWeekly))
+    };
+  }
+
+  function combinePeriods(parts, options = {}) {
+    const rows = (parts || []).filter((part) => part && part.weekCount);
+    if (!rows.length) return null;
+    const total = (key) => round2(rows.reduce((sum, part) => sum + Number(part[key] || 0), 0));
+    const merged = new Map();
+    rows.forEach((part) => {
+      part.lines.forEach((line) => {
+        const key = `${line.section}|${line.label}|${line.type}`;
+        const current = merged.get(key) || { ...line, amount: 0 };
+        current.amount = round2(current.amount + line.amount);
+        merged.set(key, current);
+      });
+    });
+    return {
+      weekCount: options.weekCount || Math.max(...rows.map((part) => part.weekCount)),
+      membership: total("membership"),
+      merchandise: total("merchandise"),
+      revenue: total("revenue"),
+      lines: [...merged.values()],
+      cashBreakeven: total("cashBreakeven"),
+      accountingBreakeven: total("accountingBreakeven")
+    };
+  }
+
+  function shareOf(amount, revenue) {
+    if (!revenue) return null;
+    return round1(amount / revenue * 100);
+  }
+
+  function statementTable(period) {
+    if (!period) return [];
+    const revenue = period.revenue;
+    const amountRow = (label, amount, emphasis = "") => ({
+      label,
+      amount,
+      pct: shareOf(amount, revenue),
+      emphasis
+    });
+    const heading = (label) => ({ label, amount: null, pct: null, emphasis: "section" });
+    const cogs = period.lines.filter((line) => line.section === "cogs");
+    const opex = period.lines.filter((line) => line.section === "opex");
+    const depreciation = period.lines.filter((line) => line.section === "depreciation");
+    const totalCogs = round2(cogs.reduce((sum, line) => sum + line.amount, 0));
+    const gross = round2(revenue - totalCogs);
+    const totalOpex = round2(opex.reduce((sum, line) => sum + line.amount, 0));
+    const ebitda = round2(gross - totalOpex);
+    const showDepreciation = depreciation.length > 0;
+    const totalDepreciation = round2(depreciation.reduce((sum, line) => sum + line.amount, 0));
+    const net = round2(ebitda - totalDepreciation);
+    const breakeven = showDepreciation ? period.accountingBreakeven : period.cashBreakeven;
+    const gap = breakeven === null ? null : round2(revenue - breakeven);
+    return [
+      heading("Revenue"),
+      amountRow("Membership (DD)", period.membership),
+      amountRow("Merchandise & POS", period.merchandise),
+      amountRow("Total revenue", revenue, "total"),
+      heading("Less: cost of sales"),
+      ...cogs.map((line) => amountRow(line.label, line.amount)),
+      amountRow("Total cost of sales", totalCogs, "total"),
+      amountRow("Gross profit", gross, "total"),
+      heading("Less: operating expenses"),
+      ...opex.map((line) => amountRow(line.label, line.amount)),
+      amountRow("Total operating expenses", totalOpex, "total"),
+      ...(showDepreciation ? [
+        amountRow("EBITDA / cash profit", ebitda, "total"),
+        heading("Less: depreciation"),
+        ...depreciation.map((line) => amountRow(line.label, line.amount)),
+        amountRow("Net profit / (loss)", net, "grand")
+      ] : [
+        amountRow("Net operating profit", ebitda, "grand")
+      ]),
+      amountRow("Breakeven revenue", breakeven, "footer"),
+      amountRow("Actual minus breakeven", gap, "footer")
+    ];
   }
 
   function statusFor(revenue, breakeven) {
@@ -138,6 +279,47 @@
     };
   }
 
+  function cleanLines(club, lines, totals, errors) {
+    if (!Array.isArray(lines)) {
+      errors.push(`${club} lines must be an array`);
+      return null;
+    }
+    const cleaned = [];
+    lines.forEach((line, index) => {
+      const section = line?.section;
+      const type = line?.type;
+      const label = String(line?.label || "").trim();
+      const prefix = `${club} lines[${index}]`;
+      if (!["cogs", "opex", "depreciation"].includes(section)) errors.push(`${prefix}.section is invalid`);
+      if (!["fixed", "variable"].includes(type)) errors.push(`${prefix}.type is invalid`);
+      if (!label || label.length > 40) errors.push(`${prefix}.label must be 1 to 40 characters`);
+      if (section === "depreciation" && type !== "fixed") errors.push(`${prefix} depreciation must be a fixed weekly amount`);
+      if (type === "fixed") {
+        const weekly = finiteNumber(line?.weekly);
+        if (weekly === null || weekly < 0) errors.push(`${prefix}.weekly must be zero or a positive amount`);
+        else if (label && ["cogs", "opex", "depreciation"].includes(section)) cleaned.push({ section, label, type, weekly });
+      } else if (type === "variable") {
+        const pct = finiteNumber(line?.pct);
+        if (pct === null || pct < 0 || pct > 1) errors.push(`${prefix}.pct must be a share from 0 to 1`);
+        else if (label && ["cogs", "opex"].includes(section)) cleaned.push({ section, label, type, pct });
+      }
+    });
+    if (errors.some((error) => error.startsWith(`${club} lines`))) return null;
+    const fixedSum = cleaned
+      .filter((line) => line.type === "fixed" && line.section !== "depreciation")
+      .reduce((sum, line) => sum + line.weekly, 0);
+    const depreciationSum = cleaned
+      .filter((line) => line.section === "depreciation")
+      .reduce((sum, line) => sum + line.weekly, 0);
+    const pctSum = cleaned
+      .filter((line) => line.type === "variable")
+      .reduce((sum, line) => sum + line.pct, 0);
+    if (Math.abs(fixedSum - totals.fixedCashWeekly) > 1) errors.push(`${club} fixed lines must sum to fixedCashWeekly`);
+    if (Math.abs(depreciationSum - totals.depreciationWeekly) > 1) errors.push(`${club} depreciation lines must sum to depreciationWeekly`);
+    if (Math.abs(pctSum - totals.variablePct) > 0.001) errors.push(`${club} variable lines must sum to variablePct`);
+    return errors.some((error) => error.startsWith(club)) ? null : cleaned;
+  }
+
   function validateCostModel(input) {
     const errors = [];
     if (!input || typeof input !== "object" || Array.isArray(input)) errors.push("Cost model must be an object");
@@ -161,7 +343,12 @@
         if (depreciationWeekly === null || depreciationWeekly < 0) errors.push(`${club} depreciationWeekly must be zero or a positive amount`);
         if (variablePct === null || variablePct < 0 || variablePct >= 1) errors.push(`${club} variablePct must be a share from 0 up to, but not including, 1`);
         if (fixedCashWeekly !== null && depreciationWeekly !== null && variablePct !== null && variablePct >= 0 && variablePct < 1) {
-          clubs[club] = { fixedCashWeekly, depreciationWeekly, variablePct };
+          const clubCosts = { fixedCashWeekly, depreciationWeekly, variablePct };
+          if (costs.lines != null) {
+            const lines = cleanLines(club, costs.lines, clubCosts, errors);
+            if (lines) clubCosts.lines = lines;
+          }
+          clubs[club] = clubCosts;
         }
       });
       if (effectiveFrom) cleanSets.push({ effectiveFrom, notes, clubs });
@@ -189,6 +376,12 @@
     portfolioWeek,
     summarise,
     targetComparison,
-    validateCostModel
+    validateCostModel,
+    resolveLines,
+    financialYearStart,
+    periodWeekEndings,
+    clubPeriod,
+    combinePeriods,
+    statementTable
   };
 });

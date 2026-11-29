@@ -115,6 +115,163 @@ test("validation accepts a complete example and rejects a variable share of 1", 
   assert.match(invalid.errors[0], /580G variablePct/);
 });
 
+function exampleLines() {
+  return [
+    { section: "cogs", label: "Product cost", type: "variable", pct: 0.25 },
+    { section: "opex", label: "Rent", type: "fixed", weekly: 50 },
+    { section: "opex", label: "Wages", type: "fixed", weekly: 30 },
+    { section: "depreciation", label: "Fit-out", type: "fixed", weekly: 20 }
+  ];
+}
+
+function exampleCosts(lines) {
+  return {
+    fixedCashWeekly: 80,
+    depreciationWeekly: 20,
+    variablePct: 0.25,
+    ...(lines ? { lines } : {})
+  };
+}
+
+test("a statement without lines uses variable costs, fixed operating costs and depreciation", () => {
+  const period = logic.clubPeriod(exampleCosts(), [
+    { dd: 400, pos: 100 },
+    { dd: 400, pos: 100 }
+  ]);
+  const table = logic.statementTable(period);
+  const row = (label) => table.find((item) => item.label === label);
+  assert.equal(row("Membership (DD)").amount, 800);
+  assert.equal(row("Merchandise & POS").amount, 200);
+  assert.equal(row("Total revenue").amount, 1000);
+  assert.equal(row("Variable costs").amount, 250);
+  assert.equal(row("Fixed operating costs").amount, 160);
+  assert.equal(row("Depreciation").amount, 40);
+  assert.equal(row("Gross profit").amount, 750);
+  assert.equal(row("Gross profit").pct, 75);
+  assert.equal(row("EBITDA / cash profit").amount, 590);
+  assert.equal(row("Net profit / (loss)").amount, 550);
+  assert.equal(row("Net profit / (loss)").pct, 55);
+  assert.equal(row("Breakeven revenue").amount, 266.67);
+  assert.equal(row("Actual minus breakeven").amount, 733.33);
+});
+
+test("detailed lines scale variable costs by period revenue and fixed costs by the week count", () => {
+  const period = logic.clubPeriod(exampleCosts(exampleLines()), [
+    { dd: 400, pos: 100 },
+    { dd: 400, pos: 100 }
+  ]);
+  const table = logic.statementTable(period);
+  const row = (label) => table.find((item) => item.label === label);
+  assert.equal(row("Product cost").amount, 250);
+  assert.equal(row("Rent").amount, 100);
+  assert.equal(row("Wages").amount, 60);
+  assert.equal(row("Total cost of sales").amount, 250);
+  assert.equal(row("Total operating expenses").amount, 160);
+  assert.equal(row("Net profit / (loss)").amount, 550);
+});
+
+test("zero depreciation hides that section and uses cash breakeven", () => {
+  const period = logic.clubPeriod({
+    fixedCashWeekly: 80,
+    depreciationWeekly: 0,
+    variablePct: 0.25
+  }, [
+    { dd: 400, pos: 100 },
+    { dd: 400, pos: 100 }
+  ]);
+  const table = logic.statementTable(period);
+  const labels = table.map((row) => row.label);
+  assert.equal(labels.includes("Depreciation"), false);
+  assert.equal(labels.includes("Less: depreciation"), false);
+  assert.equal(labels.includes("Net profit / (loss)"), false);
+  const operating = table.find((row) => row.label === "Net operating profit");
+  assert.equal(table.some((row) => row.label === "EBITDA / cash profit"), false);
+  assert.equal(operating.amount, 590);
+  assert.equal(table.find((row) => row.label === "Breakeven revenue").amount, 213.33);
+});
+
+test("a supplied depreciation line is still shown", () => {
+  const table = logic.statementTable(logic.clubPeriod(exampleCosts(exampleLines()), [{ dd: 400, pos: 100 }]));
+  assert.equal(table.some((row) => row.label === "Fit-out"), true);
+  assert.equal(table.some((row) => row.label === "Net profit / (loss)"), true);
+});
+
+test("all-clubs statement adds each club's lines and each club's breakeven", () => {
+  const weeks = [{ dd: 400, pos: 100 }];
+  const combined = logic.combinePeriods([
+    logic.clubPeriod(exampleCosts(exampleLines()), weeks),
+    logic.clubPeriod(exampleCosts(exampleLines()), weeks)
+  ]);
+  const table = logic.statementTable(combined);
+  const row = (label) => table.find((item) => item.label === label);
+  assert.equal(combined.weekCount, 1);
+  assert.equal(row("Total revenue").amount, 1000);
+  assert.equal(row("Rent").amount, 100);
+  assert.equal(row("Breakeven revenue").amount, 266.66);
+});
+
+test("line totals must reconcile to the weekly cost fields", () => {
+  const base = {
+    fixedCashWeekly: 80,
+    depreciationWeekly: 20,
+    variablePct: 0.25
+  };
+  const valid = logic.validateCostModel({
+    asAt: "2026-01-15",
+    sets: [{
+      effectiveFrom: "2026-01-01",
+      clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, { ...base, lines: exampleLines() }]))
+    }]
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.model.sets[0].clubs.Bankstown.lines.length, 4);
+
+  const brokenFixed = logic.validateCostModel({
+    asAt: "2026-01-15",
+    sets: [{
+      effectiveFrom: "2026-01-01",
+      clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, {
+        ...base,
+        lines: exampleLines().map((line) => line.label === "Rent" ? { ...line, weekly: 10 } : line)
+      }]))
+    }]
+  });
+  assert.equal(brokenFixed.ok, false);
+  assert.match(brokenFixed.errors[0], /fixed lines must sum/);
+
+  const brokenPct = logic.validateCostModel({
+    asAt: "2026-01-15",
+    sets: [{
+      effectiveFrom: "2026-01-01",
+      clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, {
+        ...base,
+        lines: exampleLines().map((line) => line.type === "variable" ? { ...line, pct: 0.1 } : line)
+      }]))
+    }]
+  });
+  assert.equal(brokenPct.ok, false);
+  assert.match(brokenPct.errors[0], /variable lines must sum/);
+
+  const longLabel = exampleLines();
+  longLabel[0] = { ...longLabel[0], label: "x".repeat(41) };
+  const brokenLabel = logic.validateCostModel({
+    asAt: "2026-01-15",
+    sets: [{
+      effectiveFrom: "2026-01-01",
+      clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, { ...base, lines: longLabel }]))
+    }]
+  });
+  assert.equal(brokenLabel.ok, false);
+  assert.match(brokenLabel.errors[0], /1 to 40 characters/);
+});
+
+test("financial year to date starts on 1 July", () => {
+  assert.equal(logic.financialYearStart("2026-11-22"), "2026-07-01");
+  assert.equal(logic.financialYearStart("2026-06-28"), "2025-07-01");
+  assert.deepEqual(logic.periodWeekEndings(["2026-06-28", "2026-07-05", "2026-11-22"], "fytd"), ["2026-11-22", "2026-07-05"]);
+  assert.deepEqual(logic.periodWeekEndings(["2026-11-22", "2026-11-15", "2026-11-08"], "week"), ["2026-11-22"]);
+});
+
 test("reading the cost model requires sign-in and a missing model stays empty", async () => {
   const denied = response();
   await handlePnlCostModel({ method: "GET", headers: {} }, denied, {
