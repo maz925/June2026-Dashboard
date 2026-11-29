@@ -770,6 +770,11 @@ td.num, th.num { text-align: right; }
 .pnl-statement-table .total th, .pnl-statement-table .total td { font-weight: 800; }
 .pnl-statement-table .grand th, .pnl-statement-table .grand td { font-weight: 800; border-top: 2px solid var(--ink); }
 .pnl-statement-note { color: var(--muted); font-size: 0.92rem; }
+#pnlCharts .graph-card,
+.chart-lightbox-body .graph-card { overflow: visible; }
+.pnl-charts { display: grid; gap: 4px; min-width: 0; }
+.pnl-charts svg { display: block; width: 100%; height: auto; }
+.pnl-axis-note { margin: 2px 0 0; color: var(--muted); font-size: 0.75rem; }
 
 @media print {
   .topbar, .pnl-chart-toolbar, .status-legend, #pnlSummary, #pnlCharts, .pnl-weekly-detail, #pnlAdmin,
