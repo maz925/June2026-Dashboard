@@ -10,6 +10,7 @@ const state = {
 
 const clubFilter = document.querySelector("#clubFilter");
 const weekRange = document.querySelector("#weekRange");
+const WEEK_STORAGE_KEY = "ufcgym-pnl-weeks";
 const chartRows = new Map();
 let chartLightboxIndex = 0;
 let chartLightboxOpener = null;
@@ -20,6 +21,7 @@ async function init() {
     await window.dashboardAuth?.ready;
     await load();
     setupClubs();
+    restoreWeekFilter();
     setupAdmin();
     render();
     document.body.classList.remove("dashboard-pending");
@@ -98,6 +100,26 @@ function selectedClubs() {
   return logic.CLUBS.filter((club) => values.includes(club));
 }
 
+function restoreWeekFilter() {
+  const saved = logic.normaliseWeekFilter(localStorage.getItem(WEEK_STORAGE_KEY));
+  if ([...weekRange.options].some((option) => option.value === saved)) weekRange.value = saved;
+}
+
+function selectedPeriod() {
+  return logic.normaliseWeekFilter(weekRange.value);
+}
+
+function filteredSeries(clubs) {
+  const endings = new Set(logic.periodWeekEndings(
+    clubs.flatMap((club) => modelledWeeks(club).map((week) => week.weekEnding)),
+    selectedPeriod()
+  ));
+  return clubs.map((club) => ({
+    club,
+    weeks: modelledWeeks(club).filter((week) => endings.has(week.weekEnding))
+  }));
+}
+
 function render() {
   const loaded = Boolean(state.model?.loaded && state.model.sets?.length);
   document.querySelector("#pnlEmpty").hidden = loaded;
@@ -110,17 +132,17 @@ function render() {
   if (!loaded) return;
 
   document.querySelector("#pnlDisclaimer").textContent = disclaimer();
-  renderStatement();
   const clubs = selectedClubs();
-  const series = clubs.map((club) => ({ club, weeks: modelledWeeks(club) }));
+  const series = filteredSeries(clubs);
   const portfolio = portfolioWeeks(series);
   const showTotal = clubs.length > 1;
   const summaryWeeks = showTotal ? portfolio : series[0].weeks;
   document.querySelector("#pnlSummary").innerHTML = summaryCards(summaryWeeks, clubs);
+  renderStatement(series, showTotal ? portfolio : null);
   chartRows.clear();
   document.querySelector("#pnlCharts").innerHTML = [
-    ...series.map((item) => chartCard(item.club, takeRange(item.weeks))),
-    showTotal ? chartCard("All clubs", takeRange(portfolio)) : ""
+    ...series.map((item) => chartCard(item.club, item.weeks)),
+    showTotal ? chartCard("All clubs", portfolio) : ""
   ].join("");
   document.querySelector("#pnlTable").innerHTML = detailTable(showTotal ? [{ club: "All clubs", weeks: portfolio }, ...series] : series);
 }
@@ -178,22 +200,17 @@ function portfolioWeeks(series) {
     .filter((row) => row.result);
 }
 
-function takeRange(weeks) {
-  if (weekRange.value === "all") return weeks;
-  return weeks.slice(0, Number(weekRange.value) || 12);
-}
-
 function summaryCards(weeks, clubs) {
-  if (!weeks.length) return `<p class="trend-empty">No stored weeks have a cost model yet.</p>`;
+  if (!weeks.length) return `<p class="trend-empty">No stored weeks in this period have a cost model yet.</p>`;
   const summary = logic.summarise(weeks.map((week) => ({ ...week.result, weekEnding: week.weekEnding })));
   const last = summary.last;
   const comparison = targetSentence(last.accountingBreakeven, last.weekEnding || weeks[0].weekEnding, clubs);
+  const periodNet = logic.round2(weeks.reduce((sum, week) => sum + Number(week.result.netProfit || 0), 0));
   return [
     card("Last week net profit", money.format(last.netProfit), `<span class="status ${last.status.level}">${escapeHtml(last.status.label)}</span>`),
     card("Last week cash profit", money.format(last.cashProfit)),
-    card("4-week net profit", money.format(summary.four.netProfit), `<span class="mini-label">${summary.four.weeks} weeks</span>`),
-    card("12-week net profit", money.format(summary.twelve.netProfit), `<span class="mini-label">${summary.twelve.weeks} weeks</span>`),
-    card("Gap to breakeven", gapText(last.accountingGap), `<span class="mini-label">Last week, accounting</span>`),
+    card(`${periodLabelFor(selectedPeriod())} net profit`, money.format(periodNet), `<span class="mini-label">${weeks.length} week${weeks.length === 1 ? "" : "s"}</span>`),
+    card("Gap to breakeven", gapText(last.accountingGap), `<span class="mini-label">Last week in the selection</span>`),
     card("Accounting breakeven", money.format(last.accountingBreakeven), `<span class="mini-label">${escapeHtml(comparison)}</span>`)
   ].join("");
 }
@@ -301,7 +318,7 @@ function barChart({ rows, title, width, height, bars, line, barLabel, lineLabel,
 }
 
 function detailTable(groups) {
-  const rows = groups.flatMap((group) => takeRange(group.weeks).map((week) => ({ ...week, club: group.club })));
+  const rows = groups.flatMap((group) => group.weeks.map((week) => ({ ...week, club: group.club })));
   if (!rows.length) return `<p class="trend-empty">No modelled weeks in this range.</p>`;
   return `<table>
     <thead><tr><th scope="col">Club</th><th scope="col">Week</th><th scope="col">Revenue</th><th scope="col">Cash profit</th><th scope="col">Net profit</th><th scope="col">Gap to breakeven</th><th scope="col">Status</th></tr></thead>
@@ -448,36 +465,41 @@ chartLightbox?.addEventListener("click", (event) => {
   if (step) stepChart(Number(step.dataset.step));
 });
 
-function renderStatement() {
-  const select = document.querySelector("#statementClub");
-  if (select.options.length === 0) {
-    select.innerHTML = [`<option value="all">All clubs</option>`, ...logic.CLUBS.map((club) => `<option value="${escapeHtml(club)}">${escapeHtml(club)}</option>`)].join("");
-  }
-  const choice = select.value || "all";
-  const clubs = choice === "all" ? logic.CLUBS.slice() : [choice];
-  const endings = logic.periodWeekEndings(
-    clubs.flatMap((club) => modelledWeeks(club).map((week) => week.weekEnding)),
-    document.querySelector("#statementPeriod").value
-  );
-  const periods = clubs.map((club) => {
-    const parts = modelledWeeks(club)
-      .filter((week) => endings.includes(week.weekEnding) && week.costs)
+function renderStatement(series, portfolio) {
+  const clubs = series.map((item) => item.club);
+  const periods = series.map((item) => {
+    const parts = item.weeks
+      .filter((week) => week.costs)
       .map((week) => logic.clubPeriod(week.costs, [{ dd: week.dd, pos: week.pos }]));
     return logic.combinePeriods(parts, { weekCount: parts.length });
   }).filter(Boolean);
   const period = periods.length === 1 ? periods[0] : logic.combinePeriods(periods);
   const rows = logic.statementTable(period);
+  const weekCount = portfolio ? portfolio.length : (series[0]?.weeks.length || 0);
   const caption = document.querySelector("#statementCaption");
   caption.textContent = period
-    ? `${choice === "all" ? "All clubs" : choice} · ${periodLabelFor(document.querySelector("#statementPeriod").value)} · ${period.weekCount} week${period.weekCount === 1 ? "" : "s"}`
+    ? `${selectionLabel(clubs)} · ${periodLabelFor(selectedPeriod())} · ${weekCount} week${weekCount === 1 ? "" : "s"}`
     : "No modelled weeks in this period.";
   state.statementCaption = caption.textContent;
   document.querySelector("#statementTable").innerHTML = rows.length ? statementHtml(rows) : `<p class="trend-empty">No modelled weeks in this period.</p>`;
   state.statementRows = rows;
 }
 
+function selectionLabel(clubs) {
+  if (clubs.length === logic.CLUBS.length) return "All clubs";
+  if (clubs.length === 1) return clubs[0];
+  return clubs.join(", ");
+}
+
 function periodLabelFor(period) {
-  return { week: "Last week", 4: "Last 4 weeks", 12: "Last 12 weeks", fytd: "Financial year to date, from 1 July" }[period] || "Selected period";
+  return {
+    week: "Last week",
+    4: "Last 4 weeks",
+    12: "Last 12 weeks",
+    26: "Last 26 weeks",
+    fytd: "Financial year to date, from 1 July",
+    all: "All stored weeks"
+  }[period] || "Selected period";
 }
 
 function statementHtml(rows) {
@@ -517,8 +539,6 @@ function statementCsv(rows) {
   return lines.join("\n");
 }
 
-document.querySelector("#statementClub").addEventListener("change", () => renderStatement());
-document.querySelector("#statementPeriod").addEventListener("change", () => renderStatement());
 document.querySelector("#copyStatement").addEventListener("click", async () => {
   const text = statementCsv(state.statementRows || []);
   try {
@@ -546,6 +566,9 @@ clubFilter.addEventListener("change", () => {
     club: selectedClubs().length === logic.CLUBS.length ? "All Clubs" : selectedClubs().join(", ")
   });
 });
-weekRange.addEventListener("change", () => render());
+weekRange.addEventListener("change", () => {
+  localStorage.setItem(WEEK_STORAGE_KEY, selectedPeriod());
+  render();
+});
 
 init();

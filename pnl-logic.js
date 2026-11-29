@@ -69,15 +69,23 @@
     return `${startYear}-07-01`;
   }
 
+  const WEEK_FILTERS = ["week", "4", "12", "26", "fytd", "all"];
+
+  function normaliseWeekFilter(value) {
+    return WEEK_FILTERS.includes(value) ? value : "12";
+  }
+
   function periodWeekEndings(weekEndings, period) {
     const endings = [...new Set(weekEndings.filter(Boolean))].sort((a, b) => String(b).localeCompare(String(a)));
     if (!endings.length) return [];
-    if (period === "fytd") {
+    const selected = normaliseWeekFilter(period);
+    if (selected === "all") return endings;
+    if (selected === "fytd") {
       const start = financialYearStart(endings[0]);
       return endings.filter((week) => week >= start);
     }
-    const count = period === "week" ? 1 : Number(period);
-    return endings.slice(0, Number.isFinite(count) && count > 0 ? count : endings.length);
+    const count = selected === "week" ? 1 : Number(selected);
+    return endings.slice(0, count);
   }
 
   function lineAmount(line, revenue, weekCount) {
@@ -421,6 +429,8 @@
     targetComparison,
     validateCostModel,
     resolveLines,
+    WEEK_FILTERS,
+    normaliseWeekFilter,
     financialYearStart,
     periodWeekEndings,
     clubPeriod,

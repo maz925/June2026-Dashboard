@@ -278,6 +278,22 @@ test("chart scales use a tight revenue domain and a zero-anchored profit domain"
   assert.ok(profit.ticks.some((tick) => tick === 0));
 });
 
+test("the weeks control maps to one period for every part of the page", () => {
+  assert.equal(logic.normaliseWeekFilter("week"), "week");
+  assert.equal(logic.normaliseWeekFilter("4"), "4");
+  assert.equal(logic.normaliseWeekFilter("12"), "12");
+  assert.equal(logic.normaliseWeekFilter("26"), "26");
+  assert.equal(logic.normaliseWeekFilter("fytd"), "fytd");
+  assert.equal(logic.normaliseWeekFilter("all"), "all");
+  assert.equal(logic.normaliseWeekFilter("nope"), "12");
+  const weeks = ["2026-06-28", "2026-07-05", "2026-07-12", "2026-07-19", "2026-07-26"];
+  assert.deepEqual(logic.periodWeekEndings(weeks, logic.normaliseWeekFilter("week")), ["2026-07-26"]);
+  assert.deepEqual(logic.periodWeekEndings(weeks, logic.normaliseWeekFilter("4")), ["2026-07-26", "2026-07-19", "2026-07-12", "2026-07-05"]);
+  assert.deepEqual(logic.periodWeekEndings(weeks, "fytd"), ["2026-07-26", "2026-07-19", "2026-07-12", "2026-07-05"]);
+  assert.equal(logic.periodWeekEndings(weeks, "all").length, 5);
+  assert.equal(logic.periodWeekEndings(weeks, "26").length, 5);
+});
+
 test("financial year to date starts on 1 July", () => {
   assert.equal(logic.financialYearStart("2026-11-22"), "2026-07-01");
   assert.equal(logic.financialYearStart("2026-06-28"), "2025-07-01");
