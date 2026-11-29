@@ -265,6 +265,19 @@ test("line totals must reconcile to the weekly cost fields", () => {
   assert.match(brokenLabel.errors[0], /1 to 40 characters/);
 });
 
+test("chart scales use a tight revenue domain and a zero-anchored profit domain", () => {
+  const revenue = logic.chartDomain([18000, 19000, 20000, 17778], { anchorZero: false, padRatio: 0.1 });
+  assert.ok(revenue.min > 0);
+  assert.ok(revenue.min < 17778);
+  assert.ok(revenue.max > 20000);
+  assert.equal(revenue.breaksAxis, true);
+  assert.ok(revenue.ticks.every((tick) => Math.abs(tick / revenue.step - Math.round(tick / revenue.step)) < 0.001));
+  const profit = logic.chartDomain([1100, -700, 2000], { anchorZero: true, padRatio: 0.1 });
+  assert.ok(profit.min < -700);
+  assert.ok(profit.max > 2000);
+  assert.ok(profit.ticks.some((tick) => tick === 0));
+});
+
 test("financial year to date starts on 1 July", () => {
   assert.equal(logic.financialYearStart("2026-11-22"), "2026-07-01");
   assert.equal(logic.financialYearStart("2026-06-28"), "2025-07-01");

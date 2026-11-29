@@ -228,8 +228,8 @@ function chartCard(name, weeks, options = {}) {
   const height = options.height || 240;
   const enlarged = Boolean(options.enlarged);
   const charts = chronological.length
-    ? `${barChart({ rows: chronological, title: `${name} revenue and accounting breakeven`, width, height, bars: "revenue", line: "accountingBreakeven", barLabel: "Revenue", lineLabel: "Accounting breakeven" })}
-       ${barChart({ rows: chronological, title: `${name} net profit`, width, height, bars: "netProfit", barLabel: "Net profit" })}`
+    ? `${barChart({ rows: chronological, title: `${name} revenue and accounting breakeven`, width, height, bars: "revenue", line: "accountingBreakeven", barLabel: "Revenue", lineLabel: "Accounting breakeven", anchorZero: false })}
+       ${barChart({ rows: chronological, title: `${name} net profit`, width, height: Math.max(220, height), bars: "netProfit", barLabel: "Net profit", anchorZero: true })}`
     : `<p class="trend-empty">No modelled weeks in this range.</p>`;
   return `
     <article class="graph-card${enlarged ? "" : " is-expandable"}" ${enlarged ? "" : `tabindex="0" role="button" data-club="${escapeHtml(name)}" aria-label="Enlarge chart: ${escapeHtml(name)}"`}>
@@ -243,50 +243,59 @@ function chartCard(name, weeks, options = {}) {
   `;
 }
 
-function barChart({ rows, title, width, height, bars, line, barLabel, lineLabel }) {
+function barChart({ rows, title, width, height, bars, line, barLabel, lineLabel, anchorZero }) {
   const dark = document.documentElement.dataset.theme === "dark";
-  const values = rows.map((row) => Number(row.result[bars]) || 0);
-  const lineValues = line ? rows.map((row) => Number(row.result[line]) || 0) : [];
-  const max = Math.max(1, ...values, ...lineValues);
-  const min = Math.min(0, ...values, ...lineValues);
-  const pad = { top: 16, right: 18, bottom: 46, left: 72 };
+  const values = rows.map((row) => Number(row.result[bars]));
+  const lineValues = line ? rows.map((row) => Number(row.result[line])).filter(Number.isFinite) : [];
+  const domain = logic.chartDomain([...values.filter(Number.isFinite), ...lineValues], { anchorZero: Boolean(anchorZero), padRatio: 0.1 });
+  const pad = { top: 22, right: 12, bottom: 32, left: 78 };
   const plotWidth = width - pad.left - pad.right;
   const plotHeight = height - pad.top - pad.bottom;
-  const span = max - min || 1;
-  const y = (value) => pad.top + plotHeight - ((value - min) / span) * plotHeight;
+  const span = domain.max - domain.min || 1;
+  const y = (value) => pad.top + plotHeight - ((value - domain.min) / span) * plotHeight;
   const slot = plotWidth / Math.max(rows.length, 1);
-  const barWidth = Math.max(3, slot * 0.62);
-  const zero = y(0);
-  const ticks = [min, min + span / 2, max].filter((value, index, all) => all.indexOf(value) === index);
-  const grid = ticks.map((tick) => `
+  const barWidth = Math.max(3, Math.min(slot * 0.62, 28));
+  const grid = domain.ticks.map((tick) => `
     <line class="trend-grid" x1="${pad.left}" y1="${y(tick)}" x2="${width - pad.right}" y2="${y(tick)}"></line>
     <text class="trend-label" x="${pad.left - 8}" y="${y(tick) + 4}" text-anchor="end">${escapeHtml(money.format(tick))}</text>
   `).join("");
+  const labelStep = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 36))));
   const labels = rows.map((row, index) => {
-    if (rows.length > 8 && index % Math.ceil(rows.length / 6) !== 0 && index !== rows.length - 1) return "";
+    if (index % labelStep !== 0 && index !== rows.length - 1) return "";
     const x = pad.left + slot * index + slot / 2;
-    return `<text class="trend-label" x="${x}" y="${height - 16}" text-anchor="end" transform="rotate(-40 ${x} ${height - 16})">${escapeHtml(shortDate(row.weekEnding))}</text>`;
+    return `<text class="trend-label" x="${x}" y="${height - 8}" text-anchor="middle">${escapeHtml(compactDate(row.weekEnding))}</text>`;
   }).join("");
+  const baseline = anchorZero ? y(0) : y(domain.min);
   const rects = rows.map((row, index) => {
     const value = values[index];
+    if (!Number.isFinite(value)) return "";
     const x = pad.left + slot * index + (slot - barWidth) / 2;
-    const top = y(Math.max(value, 0));
-    const bottom = y(Math.min(value, 0));
+    const origin = anchorZero ? 0 : domain.min;
+    const top = y(Math.max(value, origin));
+    const bottom = y(Math.min(value, origin));
     const colour = bars === "netProfit" ? (value < 0 ? "#b4232c" : "#0c6b3c") : (dark ? "#f4f6f8" : "#1c2128");
     const tip = `${barLabel}, ${periodLabel(row)}: ${money.format(value)}. ${row.result.status.label}.`;
     return `<rect x="${x}" y="${top}" width="${barWidth}" height="${Math.max(1, bottom - top)}" fill="${colour}"><title>${escapeHtml(tip)}</title></rect>`;
   }).join("");
-  const linePath = lineValues.length ? `<path class="trend-line" d="${lineValues.map((value, index) => `${index === 0 ? "M" : "L"} ${pad.left + slot * index + slot / 2},${y(value)}`).join(" ")}" stroke="#7a4e00" fill="none" stroke-dasharray="6 4"></path>` : "";
+  const constantLine = lineValues.length && lineValues.every((value) => Math.abs(value - lineValues[0]) < 0.5);
+  const lineLabelValue = constantLine ? money.format(lineValues[0]) : "";
+  const linePath = lineValues.length ? `<path class="trend-target" d="${lineValues.map((value, index) => `${index === 0 ? "M" : "L"} ${pad.left + slot * index + slot / 2},${y(value)}`).join(" ")}" stroke="#7a4e00" stroke-width="2" fill="none" stroke-dasharray="6 4"></path>
+    <text class="trend-label" x="${width - pad.right - 4}" y="${Math.max(pad.top + 12, y(lineValues[lineValues.length - 1]) - 6)}" text-anchor="end">${escapeHtml(lineLabelValue || money.format(lineValues[lineValues.length - 1]))}</text>` : "";
+  const axisBreak = domain.breaksAxis ? `<path d="M ${pad.left - 7} ${y(domain.min) - 10} l 7 3.5 l -7 3.5 l 7 3.5" fill="none" stroke="currentColor" stroke-width="1.4"></path>` : "";
   const legend = `<span><i class="trend-swatch" style="background:${bars === "netProfit" ? "#0c6b3c" : "#1c2128"}"></i>${escapeHtml(barLabel)}</span>`
-    + (lineLabel ? `<span><i class="trend-swatch" style="background:repeating-linear-gradient(90deg,#7a4e00 0 6px,transparent 6px 10px)"></i>${escapeHtml(lineLabel)}</span>` : "");
+    + (bars === "netProfit" ? `<span><i class="trend-swatch" style="background:#b4232c"></i>Loss</span>` : "")
+    + (lineLabel ? `<span><i class="trend-swatch" style="background:repeating-linear-gradient(90deg,#7a4e00 0 6px,transparent 6px 10px)"></i>${escapeHtml(lineLabel)}${lineLabelValue ? ` ${escapeHtml(lineLabelValue)}` : ""}</span>` : "");
+  const axisNote = domain.breaksAxis ? `<p class="pnl-axis-note">Axis does not start at $0.</p>` : "";
   return `
     <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(title)}">
       ${grid}
-      <line class="trend-axis" x1="${pad.left}" y1="${zero}" x2="${width - pad.right}" y2="${zero}"></line>
+      <line class="trend-axis" x1="${pad.left}" y1="${baseline}" x2="${width - pad.right}" y2="${baseline}"></line>
+      ${axisBreak}
       ${labels}
       ${rects}
       ${linePath}
     </svg>
+    ${axisNote}
     <div class="trend-legend">${legend}</div>
   `;
 }
@@ -313,8 +322,10 @@ function periodLabel(row) {
   return formatIso(row.weekEnding);
 }
 
-function shortDate(iso) {
-  return formatIso(iso).replace(/ \d{4}$/, "");
+function compactDate(iso) {
+  const match = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return "";
+  return `${Number(match[3])}/${Number(match[2])}`;
 }
 
 function formatIso(iso) {

@@ -135,6 +135,49 @@
     };
   }
 
+  function niceStep(span) {
+    const safe = Math.abs(span) || 1;
+    const rough = safe / 4;
+    const power = Math.pow(10, Math.floor(Math.log10(rough)));
+    const fraction = rough / power;
+    const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10;
+    return nice * power;
+  }
+
+  function chartDomain(values, { anchorZero = false, padRatio = 0.1 } = {}) {
+    const nums = (values || []).map(Number).filter(Number.isFinite);
+    if (!nums.length) return { min: 0, max: 1, step: 1, ticks: [0, 1], breaksAxis: false };
+    let low = Math.min(...nums);
+    let high = Math.max(...nums);
+    if (anchorZero) {
+      low = Math.min(0, low);
+      high = Math.max(0, high);
+    }
+    const span = high - low || Math.max(Math.abs(high), 1);
+    const pad = span * padRatio;
+    if (anchorZero) {
+      if (low < 0) low -= pad;
+      if (high > 0) high += pad;
+      low = Math.min(0, low);
+      high = Math.max(0, high);
+    } else {
+      low -= pad;
+      high += pad;
+    }
+    const step = niceStep(high - low);
+    const min = Math.floor((low + Number.EPSILON) / step) * step;
+    const max = Math.ceil((high - Number.EPSILON) / step) * step;
+    const count = Math.max(1, Math.round((max - min) / step));
+    const ticks = Array.from({ length: count + 1 }, (_, index) => Math.round((min + index * step) * 100) / 100);
+    return {
+      min: ticks[0],
+      max: ticks[ticks.length - 1],
+      step,
+      ticks,
+      breaksAxis: !anchorZero && ticks[0] > 0
+    };
+  }
+
   function shareOf(amount, revenue) {
     if (!revenue) return null;
     return round1(amount / revenue * 100);
@@ -382,6 +425,7 @@
     periodWeekEndings,
     clubPeriod,
     combinePeriods,
-    statementTable
+    statementTable,
+    chartDomain
   };
 });
