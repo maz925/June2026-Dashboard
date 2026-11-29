@@ -110,6 +110,7 @@ function render() {
   if (!loaded) return;
 
   document.querySelector("#pnlDisclaimer").textContent = disclaimer();
+  renderStatement();
   const clubs = selectedClubs();
   const series = clubs.map((club) => ({ club, weeks: modelledWeeks(club) }));
   const portfolio = portfolioWeeks(series);
@@ -126,7 +127,7 @@ function render() {
 
 function disclaimer() {
   const asAt = formatIso(state.model.asAt);
-  const note = `Costs are a modelled weekly average from the Xero P&L, not a live Xero feed. Cost model as at ${asAt}.`;
+  const note = `Costs are modelled weekly averages from Xero P&L Nov 2025–Oct 2026, not live Xero. Cost model as at ${asAt}.`;
   return state.model.sourceNote ? `${note} ${state.model.sourceNote}` : note;
 }
 
@@ -142,7 +143,16 @@ function modelledWeeks(club) {
         depreciationWeekly: costs.depreciationWeekly,
         variablePct: costs.variablePct
       }) : null;
-      return { club, weekEnding: row.weekEnding, dateFrom: row.dateFrom, dateTo: row.dateTo, result };
+      return {
+        club,
+        weekEnding: row.weekEnding,
+        dateFrom: row.dateFrom,
+        dateTo: row.dateTo,
+        dd: Number(row.ddActual),
+        pos: Number(row.posActual),
+        costs,
+        result
+      };
     })
     .filter((row) => row.result);
 }
@@ -425,6 +435,96 @@ chartLightbox?.addEventListener("click", (event) => {
   if (event.target.closest("[data-close]")) closeChartLightbox();
   const step = event.target.closest("[data-step]");
   if (step) stepChart(Number(step.dataset.step));
+});
+
+function renderStatement() {
+  const select = document.querySelector("#statementClub");
+  if (select.options.length === 0) {
+    select.innerHTML = [`<option value="all">All clubs</option>`, ...logic.CLUBS.map((club) => `<option value="${escapeHtml(club)}">${escapeHtml(club)}</option>`)].join("");
+  }
+  const choice = select.value || "all";
+  const clubs = choice === "all" ? logic.CLUBS.slice() : [choice];
+  const endings = logic.periodWeekEndings(
+    clubs.flatMap((club) => modelledWeeks(club).map((week) => week.weekEnding)),
+    document.querySelector("#statementPeriod").value
+  );
+  const periods = clubs.map((club) => {
+    const parts = modelledWeeks(club)
+      .filter((week) => endings.includes(week.weekEnding) && week.costs)
+      .map((week) => logic.clubPeriod(week.costs, [{ dd: week.dd, pos: week.pos }]));
+    return logic.combinePeriods(parts, { weekCount: parts.length });
+  }).filter(Boolean);
+  const period = periods.length === 1 ? periods[0] : logic.combinePeriods(periods);
+  const rows = logic.statementTable(period);
+  const caption = document.querySelector("#statementCaption");
+  caption.textContent = period
+    ? `${choice === "all" ? "All clubs" : choice} · ${periodLabelFor(document.querySelector("#statementPeriod").value)} · ${period.weekCount} week${period.weekCount === 1 ? "" : "s"}`
+    : "No modelled weeks in this period.";
+  state.statementCaption = caption.textContent;
+  document.querySelector("#statementTable").innerHTML = rows.length ? statementHtml(rows) : `<p class="trend-empty">No modelled weeks in this period.</p>`;
+  state.statementRows = rows;
+}
+
+function periodLabelFor(period) {
+  return { week: "Last week", 4: "Last 4 weeks", 12: "Last 12 weeks", fytd: "Financial year to date, from 1 July" }[period] || "Selected period";
+}
+
+function statementHtml(rows) {
+  return `<table class="pnl-statement-table">
+    <thead><tr><th scope="col">Description</th><th class="num" scope="col">Amount</th><th class="num" scope="col">% of revenue</th></tr></thead>
+    <tbody>${rows.filter((row) => row.emphasis !== "footer").map((row) => statementRow(row)).join("")}</tbody>
+    <tfoot>${rows.filter((row) => row.emphasis === "footer").map((row) => statementRow(row)).join("")}</tfoot>
+  </table>`;
+}
+
+function statementRow(row) {
+  if (row.emphasis === "section") return `<tr class="section"><th scope="colgroup" colspan="3">${escapeHtml(row.label)}</th></tr>`;
+  return `<tr class="${escapeHtml(row.emphasis)}"><th scope="row">${escapeHtml(row.label)}</th><td class="num">${statementMoney(row.amount)}</td><td class="num">${statementPercent(row.pct)}</td></tr>`;
+}
+
+function statementMoney(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const formatted = money.format(Math.abs(value));
+  return value < 0 ? `(${formatted})` : formatted;
+}
+
+function statementPercent(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const formatted = `${Math.abs(value).toLocaleString("en-AU", { maximumFractionDigits: 1 })}%`;
+  return value < 0 ? `(${formatted})` : formatted;
+}
+
+function statementCsv(rows) {
+  const lines = ["Description,Amount,% of revenue"];
+  rows.forEach((row) => {
+    if (row.emphasis === "section") {
+      lines.push(`"${row.label.replace(/"/g, "\"\"")}",,`);
+      return;
+    }
+    lines.push(`"${row.label.replace(/"/g, "\"\"")}",${row.amount ?? ""},${row.pct ?? ""}`);
+  });
+  return lines.join("\n");
+}
+
+document.querySelector("#statementClub").addEventListener("change", () => renderStatement());
+document.querySelector("#statementPeriod").addEventListener("change", () => renderStatement());
+document.querySelector("#copyStatement").addEventListener("click", async () => {
+  const text = statementCsv(state.statementRows || []);
+  try {
+    await navigator.clipboard.writeText(text);
+    document.querySelector("#statementCaption").textContent = `${state.statementCaption} Copied.`;
+  } catch (error) {
+    document.querySelector("#statementCaption").textContent = `${state.statementCaption} Copy failed. Use Download CSV.`;
+  }
+});
+document.querySelector("#downloadStatement").addEventListener("click", () => {
+  const blob = new Blob([statementCsv(state.statementRows || [])], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "profit-and-loss.csv";
+  link.click();
+  URL.revokeObjectURL(url);
 });
 
 clubFilter.addEventListener("change", () => {

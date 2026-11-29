@@ -763,6 +763,23 @@ td.num, th.num { text-align: right; }
   color: var(--ink);
 }
 
+.pnl-statement-table { width: 100%; border-collapse: collapse; }
+.pnl-statement-table th, .pnl-statement-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+.pnl-statement-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.pnl-statement-table .section th { padding-top: 16px; color: var(--muted); font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.pnl-statement-table .total th, .pnl-statement-table .total td { font-weight: 800; }
+.pnl-statement-table .grand th, .pnl-statement-table .grand td { font-weight: 800; border-top: 2px solid var(--ink); }
+.pnl-statement-note { color: var(--muted); font-size: 0.92rem; }
+
+@media print {
+  .topbar, .pnl-chart-toolbar, .status-legend, #pnlSummary, #pnlCharts, .pnl-weekly-detail, #pnlAdmin,
+  .chart-lightbox, #pageStatus, .build-stamp, .pnl-statement-actions, .club-chips, .filter-note {
+    display: none !important;
+  }
+  body, .pnl-statement { background: #fff; color: #000; }
+  .pnl-statement-table .num { text-align: right; }
+}
+
 .graph-card.is-expandable { cursor: pointer; }
 .graph-card.is-expandable:hover,
 .graph-card.is-expandable:focus-visible { border-color: var(--accent); }
