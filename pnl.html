@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UFC GYM P&amp;L</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=2026-11-29-pnl">
+</head>
+<body class="pnl-theme dashboard-pending">
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">UFC GYM Team Dashboard</p>
+      <h1>P&amp;L</h1>
+    </div>
+    <div class="source">
+      <nav class="top-links" aria-label="Dashboard links">
+        <a href="/">Financial</a>
+        <a href="/members.html">Members</a>
+        <a href="/pos.html">POS</a>
+        <a href="/fitness.html">Fitness</a>
+        <a href="/graphs.html">Graphs</a>
+        <a aria-current="page" href="/pnl.html">P&amp;L</a>
+      </nav>
+      <span id="connectionStatus"></span>
+      <span id="sourceName"></span>
+      <span id="updatedAt"></span>
+    </div>
+  </header>
+
+  <main>
+    <p id="pageStatus" class="page-status" role="status">Loading profit and loss…</p>
+    <section id="pnlEmpty" class="trend-card" hidden>
+      <div class="section-heading">
+        <h2>Cost model not loaded</h2>
+        <p>Weekly profit and breakeven stay hidden until a private cost model is stored.</p>
+      </div>
+    </section>
+
+    <section id="pnlApp" hidden>
+      <p id="pnlDisclaimer" class="pnl-disclaimer"></p>
+      <section class="toolbar" aria-label="P&amp;L filters">
+        <label class="filter">
+          <span>Clubs</span>
+          <select id="clubFilter"></select>
+        </label>
+        <label class="filter">
+          <span>Weeks</span>
+          <select id="weekRange">
+            <option value="4">Last 4 weeks</option>
+            <option value="12" selected>Last 12 weeks</option>
+            <option value="26">Last 26 weeks</option>
+            <option value="all">All stored weeks</option>
+          </select>
+        </label>
+      </section>
+      <section class="status-legend" aria-label="Profit status">
+        <span><span class="status red">Loss</span> Revenue is more than 2% under accounting breakeven.</span>
+        <span><span class="status amber">Breakeven</span> Revenue is within ±2% of accounting breakeven.</span>
+        <span><span class="status green">Profit</span> Revenue is more than 2% over accounting breakeven.</span>
+      </section>
+      <div id="pnlSummary" class="metrics" aria-label="Profit summary"></div>
+      <div id="pnlCharts" class="graph-grid"></div>
+      <section class="trend-card">
+        <div class="section-heading">
+          <h2>Weekly detail</h2>
+          <p>Latest weeks first. Revenue is DD plus POS, ex GST.</p>
+        </div>
+        <div class="table-wrap" id="pnlTable"></div>
+      </section>
+    </section>
+
+    <details id="pnlAdmin" class="trend-card" hidden>
+      <summary>Update cost model</summary>
+      <form id="pnlAdminForm">
+        <p class="note">Paste the private JSON here. It is sent only to the signed-in admin endpoint and is not stored in the page source.</p>
+        <label class="filter">
+          <span>Cost model JSON</span>
+          <textarea id="pnlAdminJson" rows="8" spellcheck="false" aria-label="Cost model JSON"></textarea>
+        </label>
+        <button type="submit">Store cost model</button>
+        <p id="pnlAdminStatus" class="note" role="status"></p>
+      </form>
+    </details>
+  </main>
+
+  <div id="chartLightbox" class="chart-lightbox" hidden>
+    <div class="chart-lightbox-backdrop" data-close="backdrop"></div>
+    <div id="chartLightboxDialog" class="chart-lightbox-dialog" role="dialog" aria-modal="true" aria-labelledby="chartLightboxTitle" tabindex="-1">
+      <div class="chart-lightbox-bar">
+        <h2 id="chartLightboxTitle">Chart</h2>
+        <p id="chartLightboxStatus" class="chart-lightbox-status"></p>
+        <div class="chart-lightbox-actions">
+          <button type="button" data-step="-1" aria-label="Previous chart">Previous</button>
+          <button type="button" data-step="1" aria-label="Next chart">Next</button>
+          <button type="button" data-close="button" aria-label="Close enlarged chart">Close</button>
+        </div>
+      </div>
+      <div id="chartLightboxBody" class="chart-lightbox-body"></div>
+    </div>
+  </div>
+
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
+  <script src="auth.js?v=2026-11-28-allowlist"></script>
+  <script src="dd-targets.js?v=2026-11-28-dd"></script>
+  <script src="pnl-logic.js?v=2026-11-29-pnl"></script>
+  <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
+  <script src="dashboard-ui.js?v=2026-11-27-review"></script>
+  <script src="pnl.js?v=2026-11-29-pnl"></script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const logic = require("../pnl-logic.js");
+const { handlePnlCostModel, ADMIN_EMAIL } = require("../api/pnl-cost-model.js");
+
+const EXAMPLE = {
+  revenue: 1000,
+  fixedCashWeekly: 400,
+  depreciationWeekly: 100,
+  variablePct: 0.2
+};
+
+function model(overrides = {}) {
+  return {
+    asAt: "2026-01-15",
+    sourceNote: "Example only",
+    sets: [
+      {
+        effectiveFrom: "2026-01-01",
+        clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, {
+          fixedCashWeekly: 400,
+          depreciationWeekly: 100,
+          variablePct: 0.2
+        }]))
+      }
+    ],
+    ...overrides
+  };
+}
+
+function response() {
+  return {
+    statusCode: 200,
+    body: null,
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; },
+    end() { return this; }
+  };
+}
+
+test("weekly profit and both breakevens use revenue, the variable share, cash costs and depreciation", () => {
+  const result = logic.weekResult(EXAMPLE);
+  assert.equal(result.variableCosts, 200);
+  assert.equal(result.cashProfit, 400);
+  assert.equal(result.netProfit, 300);
+  assert.equal(result.cashBreakeven, 500);
+  assert.equal(result.accountingBreakeven, 625);
+  assert.equal(result.accountingGap, 375);
+  assert.equal(result.status.label, "Profit");
+});
+
+test("status is loss, breakeven within 2 percent, or profit against accounting breakeven", () => {
+  const breakeven = 625;
+  assert.equal(logic.statusFor(breakeven * 0.97, breakeven).label, "Loss");
+  assert.equal(logic.statusFor(breakeven * 0.98, breakeven).label, "Breakeven");
+  assert.equal(logic.statusFor(breakeven, breakeven).label, "Breakeven");
+  assert.equal(logic.statusFor(breakeven * 1.02, breakeven).label, "Breakeven");
+  assert.equal(logic.statusFor(breakeven * 1.03, breakeven).label, "Profit");
+  assert.equal(logic.statusFor(breakeven * 0.97, breakeven).level, "red");
+  assert.equal(logic.statusFor(breakeven, breakeven).level, "amber");
+  assert.equal(logic.statusFor(breakeven * 1.03, breakeven).level, "green");
+});
+
+test("a week uses the latest cost set on or before that week and ignores a future set", () => {
+  const costs = {
+    asAt: "2026-06-01",
+    sets: [
+      { effectiveFrom: "2026-01-01", clubs: { Bankstown: { fixedCashWeekly: 100, depreciationWeekly: 0, variablePct: 0.1 } } },
+      { effectiveFrom: "2026-06-01", clubs: { Bankstown: { fixedCashWeekly: 250, depreciationWeekly: 0, variablePct: 0.1 } } }
+    ]
+  };
+  assert.equal(logic.costsFor(costs, "Bankstown", "2026-05-31").fixedCashWeekly, 100);
+  assert.equal(logic.costsFor(costs, "Bankstown", "2026-06-01").fixedCashWeekly, 250);
+  assert.equal(logic.costsFor(costs, "Bankstown", "2025-12-28"), null);
+});
+
+test("all-clubs totals add each club's profit and each club's breakeven", () => {
+  const first = logic.weekResult(EXAMPLE);
+  const second = logic.weekResult({ revenue: 500, fixedCashWeekly: 400, depreciationWeekly: 100, variablePct: 0.2 });
+  const total = logic.portfolioWeek([first, second]);
+  assert.equal(total.revenue, 1500);
+  assert.equal(total.netProfit, 200);
+  assert.equal(total.accountingBreakeven, 1250);
+  assert.equal(total.status.label, "Profit");
+  const summary = logic.summarise([total, first]);
+  assert.equal(summary.last.netProfit, 200);
+  assert.equal(summary.four.weeks, 2);
+  assert.equal(summary.four.netProfit, 500);
+});
+
+test("breakeven is compared with DD targets as a share of total-revenue breakeven", () => {
+  const comparison = logic.targetComparison(1000, { floor: 250, target1: 500, target2: 750 });
+  assert.equal(comparison.floorShare, 25);
+  assert.equal(comparison.target1Share, 50);
+  assert.equal(comparison.target2Share, 75);
+});
+
+test("validation accepts a complete example and rejects a variable share of 1", () => {
+  const valid = logic.validateCostModel(model());
+  assert.equal(valid.ok, true);
+  assert.equal(valid.model.sets[0].clubs.Woolooware.variablePct, 0.2);
+  const invalid = logic.validateCostModel(model({
+    sets: [{
+      effectiveFrom: "2026-01-01",
+      clubs: Object.fromEntries(logic.CLUBS.map((club) => [club, {
+        fixedCashWeekly: 1,
+        depreciationWeekly: 1,
+        variablePct: club === "580G" ? 1 : 0.1
+      }]))
+    }]
+  }));
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.errors[0], /580G variablePct/);
+});
+
+test("reading the cost model requires sign-in and a missing model stays empty", async () => {
+  const denied = response();
+  await handlePnlCostModel({ method: "GET", headers: {} }, denied, {
+    authoriseRead: async (request, res) => {
+      res.status(401).json({ error: "Sign in required" });
+      return false;
+    }
+  });
+  assert.equal(denied.statusCode, 401);
+
+  const empty = response();
+  await handlePnlCostModel({ method: "GET", headers: {} }, empty, {
+    authoriseRead: async () => true,
+    get: async () => null
+  });
+  assert.equal(empty.body.loaded, false);
+  assert.deepEqual(empty.body.sets, []);
+  assert.equal(empty.headers["Cache-Control"], "private, no-store");
+});
+
+test("only the P&L admin can store a cost model, and the acknowledgement omits the figures", async () => {
+  const previousClient = process.env.GOOGLE_CLIENT_ID;
+  process.env.GOOGLE_CLIENT_ID = "test-client";
+  try {
+  const forbidden = response();
+  await handlePnlCostModel({
+    method: "POST",
+    headers: { authorization: "Bearer token" },
+    body: model()
+  }, forbidden, {
+    verify: async () => ({ email: "someoneelse@example.com" })
+  });
+  assert.equal(forbidden.statusCode, 403);
+
+  let stored = "";
+  const saved = response();
+  await handlePnlCostModel({
+    method: "POST",
+    headers: { authorization: "Bearer token" },
+    body: model()
+  }, saved, {
+    verify: async () => ({ email: ADMIN_EMAIL }),
+    put: async (pathname, text) => {
+      stored = text;
+      assert.equal(pathname, "pnl-cost-model.json");
+    }
+  });
+  assert.equal(saved.statusCode, 200);
+  assert.equal(saved.body.stored, true);
+  assert.equal(saved.body.asAt, "2026-01-15");
+  assert.equal(Object.hasOwn(saved.body, "sets"), true);
+  assert.equal(JSON.stringify(saved.body).includes("400"), false);
+  assert.equal(JSON.parse(stored).sets[0].clubs.Bankstown.fixedCashWeekly, 400);
+  } finally {
+    if (previousClient == null) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = previousClient;
+  }
+});
