@@ -51,7 +51,8 @@ html[data-theme="dark"] {
 body.fitness-theme,
 body.pos-theme,
 body.members-theme,
-body.graphs-theme {
+body.graphs-theme,
+body.pnl-theme {
   --ink: var(--ink);
 }
 
@@ -739,6 +740,27 @@ td.num, th.num { text-align: right; }
   .target-grid,
   .graph-grid { grid-template-columns: 1fr; }
   main { width: min(100% - 16px, 1180px); }
+}
+
+.pnl-disclaimer {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-left: 4px solid var(--amber);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.pnl-admin-form textarea,
+#pnlAdminJson {
+  width: min(720px, 100%);
+  font: inherit;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--ink);
 }
 
 .graph-card.is-expandable { cursor: pointer; }
