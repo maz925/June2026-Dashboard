@@ -50,11 +50,14 @@
 
   function resolveLines(costs) {
     if (Array.isArray(costs?.lines) && costs.lines.length) return costs.lines;
-    return [
+    const lines = [
       { section: "cogs", label: "Variable costs", type: "variable", pct: Number(costs?.variablePct) || 0 },
-      { section: "opex", label: "Fixed operating costs", type: "fixed", weekly: Number(costs?.fixedCashWeekly) || 0 },
-      { section: "depreciation", label: "Depreciation", type: "fixed", weekly: Number(costs?.depreciationWeekly) || 0 }
+      { section: "opex", label: "Fixed operating costs", type: "fixed", weekly: Number(costs?.fixedCashWeekly) || 0 }
     ];
+    if (Number(costs?.depreciationWeekly)) {
+      lines.push({ section: "depreciation", label: "Depreciation", type: "fixed", weekly: Number(costs.depreciationWeekly) });
+    }
+    return lines;
   }
 
   function financialYearStart(weekEnding) {
@@ -94,10 +97,18 @@
       amount: lineAmount(line, revenue, rows.length)
     }));
     const variable = Number(costs?.variablePct);
-    const accountingBreakeven = variable >= 0 && variable < 1
-      ? round2(rows.length * (Number(costs.fixedCashWeekly) + Number(costs.depreciationWeekly)) / (1 - variable))
+    const breakevenFor = (weeklyCosts) => variable >= 0 && variable < 1
+      ? round2(rows.length * weeklyCosts / (1 - variable))
       : null;
-    return { weekCount: rows.length, membership, merchandise, revenue, lines, accountingBreakeven };
+    return {
+      weekCount: rows.length,
+      membership,
+      merchandise,
+      revenue,
+      lines,
+      cashBreakeven: breakevenFor(Number(costs.fixedCashWeekly)),
+      accountingBreakeven: breakevenFor(Number(costs.fixedCashWeekly) + Number(costs.depreciationWeekly))
+    };
   }
 
   function combinePeriods(parts, options = {}) {
@@ -119,6 +130,7 @@
       merchandise: total("merchandise"),
       revenue: total("revenue"),
       lines: [...merged.values()],
+      cashBreakeven: total("cashBreakeven"),
       accountingBreakeven: total("accountingBreakeven")
     };
   }
@@ -145,9 +157,11 @@
     const gross = round2(revenue - totalCogs);
     const totalOpex = round2(opex.reduce((sum, line) => sum + line.amount, 0));
     const ebitda = round2(gross - totalOpex);
+    const showDepreciation = depreciation.length > 0;
     const totalDepreciation = round2(depreciation.reduce((sum, line) => sum + line.amount, 0));
     const net = round2(ebitda - totalDepreciation);
-    const gap = period.accountingBreakeven === null ? null : round2(revenue - period.accountingBreakeven);
+    const breakeven = showDepreciation ? period.accountingBreakeven : period.cashBreakeven;
+    const gap = breakeven === null ? null : round2(revenue - breakeven);
     return [
       heading("Revenue"),
       amountRow("Membership (DD)", period.membership),
@@ -160,11 +174,15 @@
       heading("Less: operating expenses"),
       ...opex.map((line) => amountRow(line.label, line.amount)),
       amountRow("Total operating expenses", totalOpex, "total"),
-      amountRow("EBITDA / cash profit", ebitda, "total"),
-      heading("Less: depreciation"),
-      ...depreciation.map((line) => amountRow(line.label, line.amount)),
-      amountRow("Net profit / (loss)", net, "grand"),
-      amountRow("Breakeven revenue", period.accountingBreakeven, "footer"),
+      ...(showDepreciation ? [
+        amountRow("EBITDA / cash profit", ebitda, "total"),
+        heading("Less: depreciation"),
+        ...depreciation.map((line) => amountRow(line.label, line.amount)),
+        amountRow("Net profit / (loss)", net, "grand")
+      ] : [
+        amountRow("Net operating profit", ebitda, "grand")
+      ]),
+      amountRow("Breakeven revenue", breakeven, "footer"),
       amountRow("Actual minus breakeven", gap, "footer")
     ];
   }

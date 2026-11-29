@@ -170,6 +170,32 @@ test("detailed lines scale variable costs by period revenue and fixed costs by t
   assert.equal(row("Net profit / (loss)").amount, 550);
 });
 
+test("zero depreciation hides that section and uses cash breakeven", () => {
+  const period = logic.clubPeriod({
+    fixedCashWeekly: 80,
+    depreciationWeekly: 0,
+    variablePct: 0.25
+  }, [
+    { dd: 400, pos: 100 },
+    { dd: 400, pos: 100 }
+  ]);
+  const table = logic.statementTable(period);
+  const labels = table.map((row) => row.label);
+  assert.equal(labels.includes("Depreciation"), false);
+  assert.equal(labels.includes("Less: depreciation"), false);
+  assert.equal(labels.includes("Net profit / (loss)"), false);
+  const operating = table.find((row) => row.label === "Net operating profit");
+  assert.equal(table.some((row) => row.label === "EBITDA / cash profit"), false);
+  assert.equal(operating.amount, 590);
+  assert.equal(table.find((row) => row.label === "Breakeven revenue").amount, 213.33);
+});
+
+test("a supplied depreciation line is still shown", () => {
+  const table = logic.statementTable(logic.clubPeriod(exampleCosts(exampleLines()), [{ dd: 400, pos: 100 }]));
+  assert.equal(table.some((row) => row.label === "Fit-out"), true);
+  assert.equal(table.some((row) => row.label === "Net profit / (loss)"), true);
+});
+
 test("all-clubs statement adds each club's lines and each club's breakeven", () => {
   const weeks = [{ dd: 400, pos: 100 }];
   const combined = logic.combinePeriods([
