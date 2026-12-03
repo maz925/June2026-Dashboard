@@ -1,3 +1,5 @@
 node_modules/
 pnl-cost-model.json
 pnl-cost-model.local.json
+pnl-xero.json
+pnl-inputs.json

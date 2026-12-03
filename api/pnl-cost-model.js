@@ -1,6 +1,7 @@
 const { get, put } = require("@vercel/blob");
 const { authoriseRead, verifyGoogleCredential } = require("./access");
 const { validateCostModel } = require("../pnl-logic");
+const { validateOperating } = require("../pnl-operating");
 
 const STORAGE_PATH = "pnl-cost-model.json";
 const ADMIN_EMAIL = "maz.hagemrad@ufcgym.com.au";
@@ -43,6 +44,14 @@ async function handlePnlCostModel(request, response, deps = {}) {
       response.status(400).json({ error: validated.errors[0] || "Cost model is invalid" });
       return;
     }
+    if (Object.prototype.hasOwnProperty.call(body, "operating") && body.operating != null) {
+      const operating = validateOperating(body.operating);
+      if (!operating.ok) {
+        response.status(400).json({ error: operating.errors[0] || "Owner inputs are invalid" });
+        return;
+      }
+      validated.model.operating = operating.operating;
+    }
     await write(STORAGE_PATH, JSON.stringify(validated.model), {
       access: "private",
       allowOverwrite: true,
@@ -51,7 +60,8 @@ async function handlePnlCostModel(request, response, deps = {}) {
     response.status(200).json({
       stored: true,
       asAt: validated.model.asAt,
-      sets: validated.model.sets.map((set) => set.effectiveFrom)
+      sets: validated.model.sets.map((set) => set.effectiveFrom),
+      operating: Boolean(validated.model.operating)
     });
   } catch (error) {
     const status = error.statusCode || 500;

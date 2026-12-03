@@ -1,11 +1,15 @@
 const ADMIN_EMAIL = "maz.hagemrad@ufcgym.com.au";
 const logic = window.PnlLogic;
+const VIEW_STORAGE_KEY = "ufcgym-pnl-view";
 
 const money = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 });
 const state = {
   revenue: [],
   model: { loaded: false },
-  revenueUpdated: null
+  revenueUpdated: null,
+  xero: { clubs: {} },
+  operatingRows: [],
+  operatingCaption: ""
 };
 
 const clubFilter = document.querySelector("#clubFilter");
@@ -22,6 +26,7 @@ async function init() {
     await load();
     setupClubs();
     restoreWeekFilter();
+    restoreView();
     setupAdmin();
     render();
     document.body.classList.remove("dashboard-pending");
@@ -42,6 +47,8 @@ async function load() {
   state.revenueUpdated = revenuePayload.updated || null;
   const modelResponse = await fetchImpl("/api/pnl-cost-model", { headers: { "Accept": "application/json" } });
   state.model = modelResponse.ok ? await modelResponse.json() : { loaded: false };
+  const xeroResponse = await fetchImpl("/api/pnl-xero?stored=1", { headers: { Accept: "application/json" } });
+  state.xero = xeroResponse.ok ? await xeroResponse.json() : { clubs: {} };
 }
 
 function setupClubs() {
@@ -57,6 +64,9 @@ function setupAdmin() {
   if (signedInEmail() !== ADMIN_EMAIL) return;
   admin.hidden = false;
   document.querySelector("#pnlAdminForm").addEventListener("submit", storeCostModel);
+  document.querySelector("#pnlOwnerForm").addEventListener("submit", storeOwnerInputs);
+  document.querySelector("#pnlOwnerForm").addEventListener("click", onOwnerFormClick);
+  renderOwnerForm();
 }
 
 async function storeCostModel(event) {
@@ -82,6 +92,7 @@ async function storeCostModel(event) {
   document.querySelector("#pnlAdminJson").value = "";
   status.textContent = "Cost model stored.";
   await load();
+  renderOwnerForm();
   render();
 }
 
@@ -122,16 +133,28 @@ function filteredSeries(clubs) {
 
 function render() {
   const loaded = Boolean(state.model?.loaded && state.model.sets?.length);
+  const operatingOn = loaded && operatingReady();
   document.querySelector("#pnlEmpty").hidden = loaded;
   document.querySelector("#pnlApp").hidden = !loaded;
+  document.querySelector("#operatingBlock").hidden = !operatingOn;
+  document.querySelector("#viewFilterLabel").hidden = !operatingOn;
+  document.querySelector("#monthFilterLabel").hidden = !operatingOn || selectedView() !== "monthly";
+  const modelled = document.querySelector("#modelledBlock");
+  modelled.classList.toggle("modelled-primary", !operatingOn);
+  if (operatingOn) modelled.removeAttribute("open");
+  else modelled.setAttribute("open", "");
   window.DashboardUI?.paintFreshness(state.revenueUpdated, "pnl-v1");
   const status = document.querySelector("#connectionStatus");
   const source = document.querySelector("#sourceName");
   if (status) status.textContent = state.revenue.length ? "Live Hapana data" : "No stored revenue";
-  if (source) source.textContent = loaded ? "Private cost model" : "Cost model not loaded";
+  if (source) {
+    source.textContent = operatingOn
+      ? `Hapana revenue${state.xero?.updated ? ` · Xero ${formatIso(state.xero.updated)}` : " · Xero not stored"}`
+      : (loaded ? "Private cost model" : "Cost model not loaded");
+  }
   if (!loaded) return;
 
-  document.querySelector("#pnlDisclaimer").textContent = disclaimer();
+  document.querySelector("#pnlDisclaimer").textContent = operatingOn ? operatingDisclaimer() : disclaimer();
   const clubs = selectedClubs();
   const series = filteredSeries(clubs);
   const portfolio = portfolioWeeks(series);
@@ -145,6 +168,7 @@ function render() {
     showTotal ? chartCard("All clubs", portfolio) : ""
   ].join("");
   document.querySelector("#pnlTable").innerHTML = detailTable(showTotal ? [{ club: "All clubs", weeks: portfolio }, ...series] : series);
+  if (operatingOn) renderOperating();
 }
 
 function disclaimer() {
@@ -240,22 +264,26 @@ function gapText(gap) {
 
 function chartCard(name, weeks, options = {}) {
   const chronological = [...weeks].reverse();
-  chartRows.set(name, chronological);
+  const chartKey = options.chartKey || `modelled:${name}`;
+  const mode = options.mode || "modelled";
+  chartRows.set(chartKey, chronological);
   const width = options.width || 720;
   const height = options.height || 240;
   const enlarged = Boolean(options.enlarged);
+  const lineField = Object.prototype.hasOwnProperty.call(options, "line") ? options.line : "accountingBreakeven";
   const charts = chronological.length
-    ? `${barChart({ rows: chronological, title: `${name} revenue and accounting breakeven`, width, height, bars: "revenue", line: "accountingBreakeven", barLabel: "Revenue", lineLabel: "Accounting breakeven", anchorZero: false })}
-       ${barChart({ rows: chronological, title: `${name} net profit`, width, height: Math.max(220, height), bars: "netProfit", barLabel: "Net profit", anchorZero: true })}`
-    : `<p class="trend-empty">No modelled weeks in this range.</p>`;
+    ? `${barChart({ rows: chronological, title: `${name} revenue`, width, height, bars: "revenue", line: lineField, barLabel: "Revenue", lineLabel: lineField ? (options.lineLabel || "Accounting breakeven") : "", anchorZero: false })}
+       ${barChart({ rows: chronological, title: `${name} net profit`, width, height: Math.max(220, height), bars: "netProfit", barLabel: mode === "operating" ? "Net operating profit" : "Net profit", anchorZero: true })}`
+    : `<p class="trend-empty">No weeks in this range.</p>`;
+  const note = options.note || "Revenue bars are DD plus POS. The line is accounting breakeven. Profit bars above zero are a profit, and bars below zero are a loss.";
   return `
-    <article class="graph-card${enlarged ? "" : " is-expandable"}" ${enlarged ? "" : `tabindex="0" role="button" data-club="${escapeHtml(name)}" aria-label="Enlarge chart: ${escapeHtml(name)}"`}>
+    <article class="graph-card${enlarged ? "" : " is-expandable"}" ${enlarged ? "" : `tabindex="0" role="button" data-club="${escapeHtml(name)}" data-chart-key="${escapeHtml(chartKey)}" data-mode="${escapeHtml(mode)}" aria-label="Enlarge chart: ${escapeHtml(name)}"`}>
       <div class="trend-head">
         <h3>${escapeHtml(name)}</h3>
         ${enlarged ? "" : `<span class="expand-icon" aria-hidden="true">Expand</span>`}
       </div>
       <div class="pnl-charts">${charts}</div>
-      <p class="note">Revenue bars are DD plus POS. The line is accounting breakeven. Profit bars above zero are a profit, and bars below zero are a loss.</p>
+      <p class="note">${escapeHtml(note)}</p>
     </article>
   `;
 }
@@ -370,7 +398,7 @@ const chartLightboxBody = document.querySelector("#chartLightboxBody");
 const chartLightboxStatus = document.querySelector("#chartLightboxStatus");
 
 function expandableCharts() {
-  return [...document.querySelectorAll(".graph-card.is-expandable")];
+  return [...document.querySelectorAll(".graph-card.is-expandable")].filter((card) => card.offsetParent !== null);
 }
 
 function openChartLightbox(card) {
@@ -389,10 +417,16 @@ function renderEnlargedChart() {
   const card = expandableCharts()[chartLightboxIndex];
   if (!card) return closeChartLightbox();
   const name = card.dataset.club;
+  const chartKey = card.dataset.chartKey || `modelled:${name}`;
+  const operatingMode = card.dataset.mode === "operating";
   const size = window.DashboardLogic.enlargedChartSize({ width: window.innerWidth, height: window.innerHeight });
   chartLightboxTitle.textContent = name;
-  chartLightboxBody.innerHTML = chartCard(name, [...(chartRows.get(name) || [])].reverse(), {
+  chartLightboxBody.innerHTML = chartCard(name, [...(chartRows.get(chartKey) || [])].reverse(), {
     enlarged: true,
+    chartKey,
+    mode: card.dataset.mode || "modelled",
+    line: operatingMode ? null : "accountingBreakeven",
+    note: operatingMode ? "Revenue bars are Hapana direct debit plus POS. Profit bars are net operating profit." : undefined,
     width: size.chartWidth,
     height: Math.max(220, Math.round(size.chartHeight / 2))
   });
@@ -558,6 +592,450 @@ document.querySelector("#downloadStatement").addEventListener("click", () => {
   URL.revokeObjectURL(url);
 });
 
+function operatingApi() {
+  return window.PnlOperating;
+}
+
+function operatingReady() {
+  return Boolean(state.model?.operating?.clubs && operatingApi());
+}
+
+function selectedView() {
+  return document.querySelector("#pnlView")?.value === "monthly" ? "monthly" : "weekly";
+}
+
+function restoreView() {
+  const saved = localStorage.getItem(VIEW_STORAGE_KEY);
+  if (saved === "monthly" || saved === "weekly") document.querySelector("#pnlView").value = saved;
+}
+
+function operatingDisclaimer() {
+  return "Membership is Hapana direct debit and other revenue is Hapana POS. Royalty is converted from USD at the stored AUD per USD rate and is GST-free. Rent is entered ex GST. Other owner amounts default to inc GST and are shown ex GST. Xero lines are already ex GST and refresh on the Thursday pull, not when this page opens.";
+}
+
+function revenueWeeks(club) {
+  const engine = operatingApi();
+  const byEnding = new Map();
+  state.revenue
+    .filter((row) => row.club === club && Number.isFinite(Number(row.ddActual)) && Number.isFinite(Number(row.posActual)))
+    .forEach((row) => {
+      const weekEnding = String(row.weekEnding || "").slice(0, 10);
+      if (!weekEnding || byEnding.has(weekEnding)) return;
+      byEnding.set(weekEnding, {
+        club,
+        weekEnding,
+        dateFrom: row.dateFrom || engine.addDays(weekEnding, -6),
+        dateTo: row.dateTo || weekEnding,
+        dd: Number(row.ddActual),
+        pos: Number(row.posActual)
+      });
+    });
+  return [...byEnding.values()].sort((a, b) => b.weekEnding.localeCompare(a.weekEnding));
+}
+
+function selectedOperatingSeries(clubs) {
+  const endings = logic.periodWeekEndings(
+    clubs.flatMap((club) => revenueWeeks(club).map((week) => week.weekEnding)),
+    selectedPeriod()
+  );
+  return clubs.map((club) => {
+    const byEnding = new Map(revenueWeeks(club).map((week) => [week.weekEnding, week]));
+    return {
+      club,
+      weeks: endings.map((weekEnding) => byEnding.get(weekEnding) || {
+        club,
+        weekEnding,
+        dateFrom: operatingApi().addDays(weekEnding, -6),
+        dateTo: weekEnding,
+        dd: 0,
+        pos: 0
+      })
+    };
+  });
+}
+
+function renderOperating() {
+  const engine = operatingApi();
+  const clubs = selectedClubs();
+  const series = selectedOperatingSeries(clubs);
+  const view = selectedView();
+  document.querySelector("#operatingDetailHeading").textContent = view === "monthly" ? "Monthly detail" : "Weekly detail";
+  if (view === "monthly") populateMonths(series.flatMap((item) => item.weeks));
+  const month = view === "monthly" ? (document.querySelector("#monthFilter").value || "all") : "all";
+  const built = series.map((item) => engine.buildClubPeriod({
+    club: item.club,
+    operating: state.model.operating,
+    weeks: item.weeks,
+    xeroClub: state.xero?.clubs?.[item.club] || null,
+    view,
+    month
+  })).filter(Boolean);
+  const period = built.length === 1 ? built[0] : engine.combinePeriods(built);
+  const rows = engine.statementRows(period);
+  const caption = operatingCaption(period, clubs, view);
+  document.querySelector("#operatingCaption").textContent = caption;
+  state.operatingCaption = caption;
+  document.querySelector("#operatingTable").innerHTML = rows.length
+    ? statementHtml(rows)
+    : `<p class="trend-empty">No weeks in this period.</p>`;
+  state.operatingRows = rows;
+  document.querySelector("#operatingNote").textContent = operatingNote(period);
+  document.querySelector("#operatingSummary").innerHTML = operatingCards(period);
+  const chartSeries = view === "monthly" ? monthlySeries(series, month) : series.map((item) => ({
+    club: item.club,
+    weeks: weeklyPoints(item)
+  }));
+  const showTotal = clubs.length > 1;
+  document.querySelector("#operatingCharts").innerHTML = [
+    ...chartSeries.map((item) => operatingChart(item.club, item.weeks)),
+    showTotal ? operatingChart("All clubs", portfolioOperatingPoints(chartSeries)) : ""
+  ].join("");
+  document.querySelector("#operatingDetail").innerHTML = operatingDetailTable(chartSeries);
+}
+
+function operatingCaption(period, clubs, view) {
+  const month = view === "monthly"
+    ? (period?.month ? formatMonth(period.month) : "All months in range")
+    : "";
+  const basis = view === "monthly"
+    ? "Revenue is day-prorated when a Mon–Sun week crosses a month, and a week inside the month counts in full. Owner lines use the monthly rate times the share of the month included."
+    : "Owner lines use the weekly rate times the week count. A monthly owner amount converts with × 12/52.";
+  return `${selectionLabel(clubs)} · ${view === "monthly" ? "Monthly" : "Weekly"}${month ? ` · ${month}` : ""} · ${periodLabelFor(selectedPeriod())}. ${basis}`;
+}
+
+function operatingNote(period) {
+  const warnings = new Set(period?.warnings || []);
+  const parts = ["Amounts are AUD ex GST. Consulting percent uses Hapana revenue only. Xero other income is below net operating profit. Labour is Xero wages and super, allocated by day, plus workers compensation."];
+  if (warnings.has("xero-missing")) parts.push("Xero labour has not been stored yet.");
+  if (warnings.has("xero-partial")) parts.push("The Xero P&L is missing for some weeks in this range.");
+  const failed = [...new Set((state.xero?.failures || []).map((failure) => failure.club).filter(Boolean))];
+  if (failed.length) parts.push(`The last Xero pull reported a problem for ${failed.join(", ")}.`);
+  return parts.join(" ");
+}
+
+function operatingCards(period) {
+  if (!period) return `<p class="trend-empty">No weeks in this period.</p>`;
+  const pct = (value) => value == null ? "—" : `${value.toLocaleString("en-AU", { maximumFractionDigits: 1 })}%`;
+  return [
+    card("Revenue", money.format(period.revenue)),
+    card("Net operating profit", money.format(period.netOperatingProfit)),
+    card("Labour % as booked", pct(period.labourBookedPct)),
+    card("Labour % recharge-adjusted", pct(period.labourAdjustedPct))
+  ].join("");
+}
+
+function weeklyPoints(item) {
+  const engine = operatingApi();
+  return item.weeks.map((week) => pointFromPeriod(
+    week.weekEnding,
+    week.dateFrom,
+    week.dateTo,
+    engine.buildClubPeriod({
+      club: item.club,
+      operating: state.model.operating,
+      weeks: [week],
+      xeroClub: state.xero?.clubs?.[item.club] || null,
+      view: "weekly"
+    })
+  )).filter((row) => row.result);
+}
+
+function monthlySeries(series, month) {
+  const engine = operatingApi();
+  const months = month === "all" ? engine.monthsTouched(series.flatMap((item) => item.weeks)) : [month];
+  return series.map((item) => ({
+    club: item.club,
+    weeks: months.map((key) => {
+      const end = monthEnd(key);
+      return pointFromPeriod(end, `${key}-01`, end, engine.buildClubPeriod({
+        club: item.club,
+        operating: state.model.operating,
+        weeks: item.weeks,
+        xeroClub: state.xero?.clubs?.[item.club] || null,
+        view: "monthly",
+        month: key
+      }), formatMonth(key));
+    }).filter((row) => row.result)
+  }));
+}
+
+function pointFromPeriod(weekEnding, dateFrom, dateTo, period, label = "") {
+  if (!period) return { weekEnding, dateFrom, dateTo, label, result: null };
+  const net = period.netOperatingProfit;
+  return {
+    weekEnding,
+    dateFrom,
+    dateTo,
+    label,
+    result: {
+      revenue: period.revenue,
+      netProfit: net,
+      status: {
+        level: net > 0 ? "green" : net < 0 ? "red" : "amber",
+        label: net > 0 ? "Profit" : net < 0 ? "Loss" : "Breakeven"
+      }
+    }
+  };
+}
+
+function portfolioOperatingPoints(series) {
+  const byKey = new Map();
+  series.forEach((item) => {
+    item.weeks.forEach((week) => {
+      if (!week.result) return;
+      const list = byKey.get(week.weekEnding) || [];
+      list.push(week);
+      byKey.set(week.weekEnding, list);
+    });
+  });
+  return [...byKey.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([weekEnding, rows]) => {
+      const revenue = logic.round2(rows.reduce((sum, row) => sum + row.result.revenue, 0));
+      const net = logic.round2(rows.reduce((sum, row) => sum + row.result.netProfit, 0));
+      return pointFromPeriod(weekEnding, rows[0].dateFrom, rows[0].dateTo, {
+        revenue,
+        netOperatingProfit: net
+      }, rows[0].label);
+    });
+}
+
+function operatingChart(name, weeks) {
+  return chartCard(name, weeks.filter((week) => week.result), {
+    mode: "operating",
+    chartKey: `operating:${name}`,
+    line: null,
+    note: "Revenue bars are Hapana direct debit plus POS. Profit bars are net operating profit."
+  });
+}
+
+function operatingDetailTable(series) {
+  const rows = series.flatMap((group) => group.weeks.filter((week) => week.result).map((week) => ({ ...week, club: group.club })));
+  if (!rows.length) return `<p class="trend-empty">No periods in this range.</p>`;
+  return `<table>
+    <thead><tr><th scope="col">Club</th><th scope="col">Period</th><th scope="col">Revenue</th><th scope="col">Net operating profit</th><th scope="col">Status</th></tr></thead>
+    <tbody>${rows.map((row) => `<tr>
+      <th scope="row">${escapeHtml(row.club)}</th>
+      <td>${escapeHtml(row.label || periodLabel(row))}</td>
+      <td>${escapeHtml(money.format(row.result.revenue))}</td>
+      <td>${escapeHtml(money.format(row.result.netProfit))}</td>
+      <td><span class="status ${row.result.status.level}">${escapeHtml(row.result.status.label)}</span></td>
+    </tr>`).join("")}</tbody>
+  </table>`;
+}
+
+function populateMonths(weeks) {
+  const select = document.querySelector("#monthFilter");
+  const previous = select.value || "all";
+  const months = operatingApi().monthsTouched(weeks);
+  select.innerHTML = `<option value="all">All months in range</option>${months.map((month) => `<option value="${month}">${escapeHtml(formatMonth(month))}</option>`).join("")}`;
+  if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+}
+
+function formatMonth(month) {
+  const [year, monthNumber] = String(month || "").split("-").map(Number);
+  if (!year || !monthNumber) return String(month || "");
+  return new Date(Date.UTC(year, monthNumber - 1, 1))
+    .toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+function monthEnd(month) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  return `${month}-${String(last).padStart(2, "0")}`;
+}
+
+function renderOwnerForm() {
+  const engine = operatingApi();
+  if (!engine || !document.querySelector("#pnlOwnerClubs")) return;
+  const inputs = state.model?.operating || {};
+  document.querySelector("#pnlAudPerUsd").value = inputs.audPerUsd ? String(inputs.audPerUsd) : "";
+  document.querySelector("#pnlOwnerClubs").innerHTML = engine.CLUBS.map((club) => ownerClub(club, inputs.clubs?.[club], engine)).join("");
+  const subscriptions = engine.CLUBS.flatMap((club) => (inputs.clubs?.[club]?.subscriptions || []).map((item) => ({ ...item, club })));
+  document.querySelector("#pnlOwnerSubscriptions").innerHTML = subscriptions.map((item) => subscriptionRow(item, engine)).join("");
+  document.querySelector("#pnlOwnerRecharges").innerHTML = (inputs.recharges || []).map((item) => rechargeRow(item, engine)).join("");
+}
+
+function ownerClub(club, source, engine) {
+  const lines = engine.LINE_DEFS.map((def) => ownerLine(club, def, source?.lines?.[def.key] || {})).join("");
+  return `<fieldset class="owner-club"><legend>${escapeHtml(club)}</legend>${lines}</fieldset>`;
+}
+
+function ownerLine(club, def, line) {
+  const gst = def.key === "royalty" ? "free" : (line.gst || def.gst);
+  const frequency = line.frequency || def.frequency;
+  const percent = def.percent
+    ? `<label><span>Percent of revenue</span><input data-field="percent" inputmode="decimal" value="${escapeHtml(line.percentOfRevenue ? String(roundPercent(line.percentOfRevenue)) : "")}" aria-label="${escapeHtml(def.label)} percent"></label>`
+    : "";
+  return `<div class="owner-line" data-club="${escapeHtml(club)}" data-line="${def.key}">
+    <label><span>${escapeHtml(def.label)}${def.currency === "USD" ? " (USD)" : ""}</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(line.amount))}" aria-label="${escapeHtml(club)} ${escapeHtml(def.label)}"></label>
+    ${percent}
+    <label><span>Frequency</span><select data-field="frequency" aria-label="${escapeHtml(def.label)} frequency">${frequencyOptions(frequency)}</select></label>
+    <label><span>GST</span><select data-field="gst" aria-label="${escapeHtml(def.label)} GST"${def.key === "royalty" ? " disabled" : ""}>${gstOptions(gst)}</select></label>
+  </div>`;
+}
+
+function subscriptionRow(item, engine) {
+  return `<div class="owner-repeat" data-kind="subscription">
+    ${clubSelect(item?.club || engine.CLUBS[0], "club", "Subscription club", engine)}
+    <label><span>Name</span><input data-field="label" value="${escapeHtml(item?.label || "")}" aria-label="Subscription name"></label>
+    <label><span>Amount</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(item?.amount))}" aria-label="Subscription amount"></label>
+    <label><span>Frequency</span><select data-field="frequency">${frequencyOptions(item?.frequency || "monthly")}</select></label>
+    <label><span>GST</span><select data-field="gst">${gstOptions(item?.gst || "inc")}</select></label>
+    <button type="button" class="remove-row">Remove</button>
+  </div>`;
+}
+
+function rechargeRow(item, engine) {
+  return `<div class="owner-repeat" data-kind="recharge">
+    <label><span>Label</span><input data-field="label" value="${escapeHtml(item?.label || "")}" aria-label="Recharge label"></label>
+    ${clubSelect(item?.fromClub || engine.CLUBS[0], "fromClub", "Recharge from club", engine)}
+    ${clubSelect(item?.toClub || engine.CLUBS[1], "toClub", "Recharge to club", engine)}
+    <label><span>Amount</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(item?.amount))}" aria-label="Recharge amount"></label>
+    <label><span>Frequency</span><select data-field="frequency">${frequencyOptions(item?.frequency || "weekly")}</select></label>
+    <label><span>GST</span><select data-field="gst">${gstOptions(item?.gst || "inc")}</select></label>
+    <button type="button" class="remove-row">Remove</button>
+  </div>`;
+}
+
+function clubSelect(selected, field, label, engine) {
+  return `<label><span>${escapeHtml(label)}</span><select data-field="${field}" aria-label="${escapeHtml(label)}">${engine.CLUBS.map((club) => `<option value="${escapeHtml(club)}"${club === selected ? " selected" : ""}>${escapeHtml(club)}</option>`).join("")}</select></label>`;
+}
+
+function gstOptions(selected) {
+  return [["inc", "Inc GST"], ["ex", "Ex GST"], ["free", "GST-free"]]
+    .map(([value, label]) => `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`)
+    .join("");
+}
+
+function frequencyOptions(selected) {
+  return [["weekly", "Weekly"], ["monthly", "Monthly"]]
+    .map(([value, label]) => `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`)
+    .join("");
+}
+
+function amountValue(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number !== 0 ? String(value) : "";
+}
+
+function roundPercent(share) {
+  return Math.round(Number(share) * 10000) / 100;
+}
+
+function onOwnerFormClick(event) {
+  const engine = operatingApi();
+  if (!engine) return;
+  if (event.target.id === "addSubscription") {
+    document.querySelector("#pnlOwnerSubscriptions").insertAdjacentHTML("beforeend", subscriptionRow({}, engine));
+  }
+  if (event.target.id === "addRecharge") {
+    document.querySelector("#pnlOwnerRecharges").insertAdjacentHTML("beforeend", rechargeRow({}, engine));
+  }
+  if (event.target.classList?.contains("remove-row")) event.target.closest(".owner-repeat")?.remove();
+}
+
+async function storeOwnerInputs(event) {
+  event.preventDefault();
+  const status = document.querySelector("#pnlOwnerStatus");
+  if (!state.model?.sets?.length) {
+    status.textContent = "Store a cost model before owner inputs.";
+    return;
+  }
+  let operatingInputs;
+  try {
+    operatingInputs = readOwnerForm();
+  } catch (error) {
+    status.textContent = error.message || "Owner inputs could not be read.";
+    return;
+  }
+  const response = await (window.DashboardUI?.fetch || fetch)("/api/pnl-cost-model", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      asAt: state.model.asAt,
+      sourceNote: state.model.sourceNote || "",
+      sets: state.model.sets,
+      operating: operatingInputs
+    })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    status.textContent = payload.error || "Owner inputs could not be stored.";
+    return;
+  }
+  status.textContent = "Owner inputs stored.";
+  await load();
+  renderOwnerForm();
+  render();
+}
+
+function readOwnerForm() {
+  const engine = operatingApi();
+  const clubs = {};
+  engine.CLUBS.forEach((club) => {
+    clubs[club] = { lines: {}, subscriptions: [] };
+  });
+  document.querySelectorAll("#pnlOwnerClubs .owner-line").forEach((row) => {
+    const key = row.dataset.line;
+    const def = engine.LINE_DEFS.find((line) => line.key === key);
+    const line = {
+      amount: readNumber(fieldValue(row, "amount")),
+      frequency: fieldValue(row, "frequency"),
+      gst: key === "royalty" ? "free" : fieldValue(row, "gst")
+    };
+    if (def?.currency) line.currency = "USD";
+    if (def?.percent) {
+      const points = readNumber(fieldValue(row, "percent"));
+      if (points < 0 || points > 100) throw new Error("Consulting percent must be from 0 to 100.");
+      line.percentOfRevenue = points / 100;
+    }
+    clubs[row.dataset.club].lines[key] = line;
+  });
+  document.querySelectorAll("#pnlOwnerSubscriptions .owner-repeat").forEach((row) => {
+    const label = String(fieldValue(row, "label") || "").trim();
+    const amount = readNumber(fieldValue(row, "amount"));
+    if (!label && !amount) return;
+    const club = fieldValue(row, "club");
+    clubs[club].subscriptions.push({
+      label,
+      amount,
+      frequency: fieldValue(row, "frequency"),
+      gst: fieldValue(row, "gst")
+    });
+  });
+  const recharges = [];
+  document.querySelectorAll("#pnlOwnerRecharges .owner-repeat").forEach((row) => {
+    const label = String(fieldValue(row, "label") || "").trim();
+    const amount = readNumber(fieldValue(row, "amount"));
+    if (!label && !amount) return;
+    recharges.push({
+      label,
+      fromClub: fieldValue(row, "fromClub"),
+      toClub: fieldValue(row, "toClub"),
+      amount,
+      frequency: fieldValue(row, "frequency"),
+      gst: fieldValue(row, "gst")
+    });
+  });
+  return {
+    audPerUsd: readNumber(document.querySelector("#pnlAudPerUsd").value),
+    clubs,
+    recharges
+  };
+}
+
+function fieldValue(row, name) {
+  return row.querySelector(`[data-field="${name}"]`)?.value;
+}
+
+function readNumber(value) {
+  if (String(value ?? "").trim() === "") return 0;
+  const number = Number(value);
+  if (!Number.isFinite(number)) throw new Error("Enter amounts as numbers.");
+  return number;
+}
+
 clubFilter.addEventListener("change", () => {
   render();
   window.dashboardAuth?.logView?.({
@@ -569,6 +1047,30 @@ clubFilter.addEventListener("change", () => {
 weekRange.addEventListener("change", () => {
   localStorage.setItem(WEEK_STORAGE_KEY, selectedPeriod());
   render();
+});
+document.querySelector("#pnlView").addEventListener("change", () => {
+  localStorage.setItem(VIEW_STORAGE_KEY, selectedView());
+  render();
+});
+document.querySelector("#monthFilter").addEventListener("change", () => render());
+document.querySelector("#copyOperating").addEventListener("click", async () => {
+  const text = statementCsv(state.operatingRows || []);
+  const caption = document.querySelector("#operatingCaption");
+  try {
+    await navigator.clipboard.writeText(text);
+    caption.textContent = `${state.operatingCaption} Copied.`;
+  } catch (error) {
+    caption.textContent = `${state.operatingCaption} Copy failed. Use Download CSV.`;
+  }
+});
+document.querySelector("#downloadOperating").addEventListener("click", () => {
+  const blob = new Blob([statementCsv(state.operatingRows || [])], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "operating-profit-and-loss.csv";
+  link.click();
+  URL.revokeObjectURL(url);
 });
 
 init();

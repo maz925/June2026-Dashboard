@@ -16,6 +16,10 @@
     {
       "path": "/api/fitness-metrics",
       "schedule": "30 4 * * 4"
+    },
+    {
+      "path": "/api/pnl-xero",
+      "schedule": "0 6 * * 4"
     }
   ]
 }
