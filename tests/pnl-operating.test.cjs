@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const logic = require("../pnl-logic.js");
 const operating = require("../pnl-operating.js");
-const { handlePnlCostModel, ADMIN_EMAIL } = require("../api/pnl-cost-model.js");
+const { handlePnlCostModel, ADMIN_EMAILS } = require("../api/pnl-cost-model.js");
 
 function response() {
   return {
@@ -407,7 +407,7 @@ test("a cost model without owner inputs still saves, and owner inputs round-trip
       headers: { authorization: "Bearer token" },
       body
     }, saved, {
-      verify: async () => ({ email: ADMIN_EMAIL }),
+      verify: async () => ({ email: ADMIN_EMAILS[1].toUpperCase() }),
       put: async (pathname, text) => {
         stored = text;
         assert.equal(pathname, "pnl-cost-model.json");

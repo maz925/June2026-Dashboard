@@ -1,7 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const logic = require("../pnl-logic.js");
-const { handlePnlCostModel, ADMIN_EMAIL } = require("../api/pnl-cost-model.js");
+const { handlePnlCostModel, ADMIN_EMAILS } = require("../api/pnl-cost-model.js");
+const { isPnlAdmin } = require("../pnl-admin.js");
 
 const EXAMPLE = {
   revenue: 1000,
@@ -321,6 +322,16 @@ test("reading the cost model requires sign-in and a missing model stays empty", 
   assert.equal(empty.headers["Cache-Control"], "private, no-store");
 });
 
+test("both P&L admin addresses match regardless of case", () => {
+  assert.deepEqual(ADMIN_EMAILS, [
+    "maz.hagemrad@ufcgym.com.au",
+    "maz@pp5holdings.com.au"
+  ]);
+  assert.equal(isPnlAdmin("Maz.Hagemrad@UFCGYM.com.au"), true);
+  assert.equal(isPnlAdmin("  maz@pp5holdings.com.au "), true);
+  assert.equal(isPnlAdmin("someoneelse@example.com"), false);
+});
+
 test("only the P&L admin can store a cost model, and the acknowledgement omits the figures", async () => {
   const previousClient = process.env.GOOGLE_CLIENT_ID;
   process.env.GOOGLE_CLIENT_ID = "test-client";
@@ -342,7 +353,7 @@ test("only the P&L admin can store a cost model, and the acknowledgement omits t
     headers: { authorization: "Bearer token" },
     body: model()
   }, saved, {
-    verify: async () => ({ email: ADMIN_EMAIL }),
+    verify: async () => ({ email: ADMIN_EMAILS[0] }),
     put: async (pathname, text) => {
       stored = text;
       assert.equal(pathname, "pnl-cost-model.json");

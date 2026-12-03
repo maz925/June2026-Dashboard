@@ -1,4 +1,3 @@
-const ADMIN_EMAIL = "maz.hagemrad@ufcgym.com.au";
 const logic = window.PnlLogic;
 const VIEW_STORAGE_KEY = "ufcgym-pnl-view";
 
@@ -61,7 +60,7 @@ function setupClubs() {
 
 function setupAdmin() {
   const admin = document.querySelector("#pnlAdmin");
-  if (signedInEmail() !== ADMIN_EMAIL) return;
+  if (!window.PnlAdmin?.isPnlAdmin(signedInEmail())) return;
   admin.hidden = false;
   document.querySelector("#pnlAdminForm").addEventListener("submit", storeCostModel);
   document.querySelector("#pnlOwnerForm").addEventListener("submit", storeOwnerInputs);
