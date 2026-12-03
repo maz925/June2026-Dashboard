@@ -4,13 +4,15 @@
 //
 //   BLOB_READ_WRITE_TOKEN=... node scripts/upload-pnl-cost-model.js /absolute/path/pnl-cost-model.json
 //
-// The file shape is { asAt, sourceNote?, sets: [{ effectiveFrom, notes?, clubs: { Club: { fixedCashWeekly, depreciationWeekly, variablePct } } }] }.
+// The file shape is { asAt, sourceNote?, sets: [{ effectiveFrom, notes?, clubs: { Club: { fixedCashWeekly, depreciationWeekly, variablePct } } }], operating? }.
 // variablePct is a share of revenue, from 0 up to but not including 1.
+// Optional operating holds owner P&L inputs. See README.md. Keep amounts out of this repository.
 
 const fs = require("fs");
 const path = require("path");
 const { put } = require("@vercel/blob");
 const { validateCostModel } = require("../pnl-logic");
+const { validateOperating } = require("../pnl-operating");
 const { STORAGE_PATH } = require("../api/pnl-cost-model");
 
 async function main() {
@@ -35,6 +37,14 @@ async function main() {
     console.error(validated.errors[0] || "Cost model is invalid");
     process.exit(1);
   }
+  if (parsed.operating != null) {
+    const operating = validateOperating(parsed.operating);
+    if (!operating.ok) {
+      console.error(operating.errors[0] || "Owner inputs are invalid");
+      process.exit(1);
+    }
+    validated.model.operating = operating.operating;
+  }
   await put(STORAGE_PATH, JSON.stringify(validated.model), {
     access: "private",
     allowOverwrite: true,
@@ -45,6 +55,7 @@ async function main() {
   console.log(`Stored ${STORAGE_PATH}.`);
   console.log(`As at ${validated.model.asAt}. Periods: ${validated.model.sets.map((set) => set.effectiveFrom).join(", ")}.`);
   console.log(`Clubs: ${clubs.join(", ")}.`);
+  if (validated.model.operating) console.log("Owner inputs included.");
 }
 
 main().catch((error) => {

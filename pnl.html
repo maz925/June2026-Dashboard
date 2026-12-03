@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM P&amp;L</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-11-29-filters">
+  <link rel="stylesheet" href="styles.css?v=2026-12-03-operating">
 </head>
 <body class="pnl-theme dashboard-pending">
   <header class="topbar">
@@ -55,7 +55,47 @@
             <option value="all">All stored weeks</option>
           </select>
         </label>
+        <label class="filter" id="viewFilterLabel" hidden>
+          <span>View</span>
+          <select id="pnlView">
+            <option value="weekly" selected>Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </label>
+        <label class="filter" id="monthFilterLabel" hidden>
+          <span>Month</span>
+          <select id="monthFilter">
+            <option value="all">All months in range</option>
+          </select>
+        </label>
       </section>
+
+      <section id="operatingBlock" hidden>
+        <section class="trend-card pnl-statement" aria-label="Operating profit and loss">
+          <div class="section-heading">
+            <h2>Operating profit &amp; loss</h2>
+            <p id="operatingCaption"></p>
+          </div>
+          <div class="toolbar pnl-statement-actions">
+            <button type="button" id="copyOperating">Copy as table</button>
+            <button type="button" id="downloadOperating">Download CSV</button>
+          </div>
+          <div class="table-wrap" id="operatingTable"></div>
+          <p id="operatingNote" class="pnl-statement-note"></p>
+        </section>
+        <div id="operatingSummary" class="metrics" aria-label="Operating profit summary"></div>
+        <div id="operatingCharts" class="graph-grid"></div>
+        <section class="trend-card pnl-weekly-detail">
+          <div class="section-heading">
+            <h2 id="operatingDetailHeading">Weekly detail</h2>
+            <p>Latest periods first. Revenue is Hapana direct debit plus POS, ex GST.</p>
+          </div>
+          <div class="table-wrap" id="operatingDetail"></div>
+        </section>
+      </section>
+
+      <details id="modelledBlock" class="modelled-primary" open>
+      <summary>Modelled averages from the cost model</summary>
       <section class="trend-card pnl-statement" aria-label="Profit and loss statement">
         <div class="section-heading">
           <h2>Profit &amp; loss statement</h2>
@@ -82,12 +122,30 @@
         </div>
         <div class="table-wrap" id="pnlTable"></div>
       </section>
+      </details>
     </section>
 
     <details id="pnlAdmin" class="trend-card" hidden>
       <summary>Update cost model</summary>
+      <form id="pnlOwnerForm" autocomplete="off">
+        <p class="note">Owner inputs are saved into the private cost model. Rent is ex GST at every club. Royalty is USD and GST-free. Every other amount defaults to inc GST and is stored ex GST. Xero labour is already ex GST. Leave a box empty to store zero.</p>
+        <label class="filter">
+          <span>AUD per 1 USD</span>
+          <input id="pnlAudPerUsd" inputmode="decimal" aria-label="AUD per 1 USD" placeholder="AUD for one USD">
+        </label>
+        <div id="pnlOwnerClubs"></div>
+        <h3>Subscriptions</h3>
+        <div id="pnlOwnerSubscriptions"></div>
+        <button type="button" id="addSubscription">Add subscription</button>
+        <h3>Inter-club labour recharges</h3>
+        <p class="note">A recharge reduces labour at the from club and increases it at the to club. The amount defaults to inc GST.</p>
+        <div id="pnlOwnerRecharges"></div>
+        <button type="button" id="addRecharge">Add recharge</button>
+        <button type="submit">Store owner inputs</button>
+        <p id="pnlOwnerStatus" class="note" role="status"></p>
+      </form>
       <form id="pnlAdminForm">
-        <p class="note">Paste the private JSON here. It is sent only to the signed-in admin endpoint and is not stored in the page source. Each club may include an optional lines array.</p>
+        <p class="note">Paste the private JSON here. It is sent only to the signed-in admin endpoint and is not stored in the page source. Each club may include an optional lines array. An optional operating object stores the owner inputs above.</p>
         <label class="filter">
           <span>Cost model JSON</span>
           <textarea id="pnlAdminJson" rows="8" spellcheck="false" aria-label="Cost model JSON"></textarea>
@@ -118,9 +176,10 @@
   <script src="google-allowlist.js?v=2026-11-28-allowlist"></script>
   <script src="auth.js?v=2026-11-28-allowlist"></script>
   <script src="dd-targets.js?v=2026-11-28-dd"></script>
-  <script src="pnl-logic.js?v=2026-11-29-filters"></script>
+  <script src="pnl-logic.js?v=2026-12-03-operating"></script>
+  <script src="pnl-operating.js?v=2026-12-03-operating"></script>
   <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="pnl.js?v=2026-11-29-filters"></script>
+  <script src="pnl.js?v=2026-12-03-operating"></script>
 </body>
 </html>

@@ -770,6 +770,31 @@ td.num, th.num { text-align: right; }
 .pnl-statement-table .total th, .pnl-statement-table .total td { font-weight: 800; }
 .pnl-statement-table .grand th, .pnl-statement-table .grand td { font-weight: 800; border-top: 2px solid var(--ink); }
 .pnl-statement-note { color: var(--muted); font-size: 0.92rem; }
+#modelledBlock { margin-top: 18px; }
+#modelledBlock > summary { cursor: pointer; font-weight: 700; margin: 0 0 12px; }
+#modelledBlock.modelled-primary { display: contents; }
+#modelledBlock.modelled-primary > summary { display: none; }
+.owner-club { margin: 18px 0; }
+.owner-club h3 { margin-bottom: 8px; }
+.owner-line, .owner-repeat {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.owner-line label, .owner-repeat label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+.owner-line input, .owner-line select, .owner-repeat input, .owner-repeat select, #pnlAudPerUsd {
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+  width: 100%;
+}
+#pnlOwnerForm h3 { margin: 18px 0 8px; }
+#pnlOwnerForm button { margin: 8px 8px 0 0; }
 #pnlCharts .graph-card,
 .chart-lightbox-body .graph-card { overflow: visible; }
 .pnl-charts { display: grid; gap: 4px; min-width: 0; }
@@ -778,6 +803,7 @@ td.num, th.num { text-align: right; }
 
 @media print {
   .topbar, .pnl-chart-toolbar, .status-legend, #pnlSummary, #pnlCharts, .pnl-weekly-detail, #pnlAdmin,
+  #operatingSummary, #operatingCharts, #operatingBlock .pnl-weekly-detail,
   .chart-lightbox, #pageStatus, .build-stamp, .pnl-statement-actions, .club-chips, .filter-note {
     display: none !important;
   }
