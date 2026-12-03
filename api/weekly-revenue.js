@@ -170,7 +170,7 @@ function shiftWindow(window, days) {
   };
 }
 
-function reportWindow(params) {
+function reportWindow(params, now = new Date()) {
   const explicitFrom = params.get("date_from");
   const explicitTo = params.get("date_to");
   if (explicitFrom && explicitTo) {
@@ -181,7 +181,7 @@ function reportWindow(params) {
     };
   }
 
-  const today = sydneyCalendarDate();
+  const today = sydneyCalendarDate(now);
   const day = today.getUTCDay();
   const daysSinceThursday = (day - 4 + 7) % 7;
   const latestAvailableThursday = addDays(today, -daysSinceThursday);
@@ -343,3 +343,5 @@ function round2(value) {
 function round1(value) {
   return Math.round((value + Number.EPSILON) * 10) / 10;
 }
+
+module.exports.reportWindow = reportWindow;
