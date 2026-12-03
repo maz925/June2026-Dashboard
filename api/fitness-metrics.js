@@ -461,16 +461,16 @@ async function fitnessWindow(params) {
   return fallbackWeekWindow();
 }
 
-async function loadDdWeekWindow() {
-  const result = await get(WEEKLY_REVENUE_STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
+async function loadDdWeekWindow(read = get) {
+  const result = await read(WEEKLY_REVENUE_STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
   if (!result || result.statusCode !== 200 || !result.stream) return null;
   const payload = await new Response(result.stream).json().catch(() => null);
   if (!payload?.dateFrom || !payload?.dateTo) return null;
   return { dateFrom: payload.dateFrom, dateTo: payload.dateTo };
 }
 
-function fallbackWeekWindow() {
-  const today = sydneyCalendarDate();
+function fallbackWeekWindow(now = new Date()) {
+  const today = sydneyCalendarDate(now);
   const day = today.getUTCDay();
   const daysSinceThursday = (day - 4 + 7) % 7;
   const latestAvailableThursday = addDays(today, -daysSinceThursday);
@@ -717,3 +717,6 @@ function errorText(error) {
     return String(error);
   }
 }
+
+module.exports.fallbackWeekWindow = fallbackWeekWindow;
+module.exports.loadDdWeekWindow = loadDdWeekWindow;
