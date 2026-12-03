@@ -2,9 +2,9 @@ const { get, put } = require("@vercel/blob");
 const { authoriseRead, verifyGoogleCredential } = require("./access");
 const { validateCostModel } = require("../pnl-logic");
 const { validateOperating } = require("../pnl-operating");
+const { ADMIN_EMAILS, isPnlAdmin } = require("../pnl-admin");
 
 const STORAGE_PATH = "pnl-cost-model.json";
-const ADMIN_EMAIL = "maz.hagemrad@ufcgym.com.au";
 const MAX_BODY_BYTES = 100000;
 
 async function handlePnlCostModel(request, response, deps = {}) {
@@ -77,7 +77,7 @@ async function authoriseAdmin(request, response, verify) {
   try {
     const payload = await verify(bearerToken(request));
     const email = String(payload?.email || "").trim().toLowerCase();
-    if (email !== ADMIN_EMAIL) {
+    if (!isPnlAdmin(email)) {
       response.status(403).json({ error: "Only the P&L admin can update the cost model" });
       return null;
     }
@@ -130,5 +130,6 @@ async function readJsonBody(request) {
 
 module.exports = handlePnlCostModel;
 module.exports.handlePnlCostModel = handlePnlCostModel;
-module.exports.ADMIN_EMAIL = ADMIN_EMAIL;
+module.exports.ADMIN_EMAILS = ADMIN_EMAILS;
+module.exports.isPnlAdmin = isPnlAdmin;
 module.exports.STORAGE_PATH = STORAGE_PATH;

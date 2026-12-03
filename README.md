@@ -123,4 +123,4 @@ Each custom connection uses the client-credentials grant at `https://identity.xe
 
 The Xero cron is `0 6 * * 4` (Thursday 06:00 UTC), after weekly revenue at `0 4 * * 4` and fitness at `30 4 * * 4`. During Australian daylight saving that is 5:00pm Sydney time.
 
-New and existing P&L routes use the same Google allow-list as the rest of the dashboard. Storing the cost model, including owner inputs, stays limited to the P&L admin.
+New and existing P&L routes use the same Google allow-list as the rest of the dashboard. Storing the cost model, including owner inputs, stays limited to maz.hagemrad@ufcgym.com.au and maz@pp5holdings.com.au. The Xero pull stays available to the cron and to any signed-in allow-listed user.
