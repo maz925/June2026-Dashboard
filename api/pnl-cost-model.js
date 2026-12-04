@@ -83,7 +83,10 @@ async function authoriseAdmin(request, response, verify) {
     }
     return payload;
   } catch (error) {
-    response.status(error.statusCode || 401).json({ error: "Sign in required" });
+    const expired = error?.message === "Google sign-in has expired";
+    response.status(expired ? 401 : (error.statusCode || 401)).json({
+      error: expired ? "Sign-in expired. Sign in again and retry." : "Sign in required"
+    });
     return null;
   }
 }

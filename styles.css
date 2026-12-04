@@ -795,6 +795,7 @@ td.num, th.num { text-align: right; }
 }
 #pnlOwnerForm h3 { margin: 18px 0 8px; }
 #pnlOwnerForm button { margin: 8px 8px 0 0; }
+.owner-row-error { margin: 0; color: var(--red); font-size: 0.85rem; }
 #pnlCharts .graph-card,
 .chart-lightbox-body .graph-card { overflow: visible; }
 .pnl-charts { display: grid; gap: 4px; min-width: 0; }

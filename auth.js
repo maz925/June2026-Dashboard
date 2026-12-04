@@ -6,6 +6,7 @@
     credential: sessionStorage.getItem(credentialKey) || "",
     profile: readProfile(),
     readyResolve: null,
+    signInPromise: null,
     lastLogKey: "",
     lastLogAt: 0
   };
@@ -19,11 +20,44 @@
 
   async function authFetch(url, options = {}) {
     await ready;
+    return fetchWithCredential(url, options, true);
+  }
+
+  async function fetchWithCredential(url, options, allowRetry) {
+    await ensureFreshCredential();
     const headers = new Headers(options.headers || {});
-    if (state.credential && !headers.has("Authorization")) {
+    if (isExpired(state.profile)) headers.delete("Authorization");
+    if (!headers.has("Authorization") && state.credential && !isExpired(state.profile)) {
       headers.set("Authorization", `Bearer ${state.credential}`);
     }
-    return fetch(url, { ...options, headers });
+    const response = await fetch(url, { ...options, headers });
+    if (allowRetry && response.status === 401 && state.config.enabled) {
+      clearStoredCredential();
+      await requestSignIn();
+      return fetchWithCredential(url, options, false);
+    }
+    return response;
+  }
+
+  async function ensureFreshCredential() {
+    if (!state.config.enabled) return;
+    if (state.credential && state.profile && !isExpired(state.profile) && isAllowedProfile(state.profile)) return;
+    clearStoredCredential();
+    await requestSignIn();
+  }
+
+  function requestSignIn() {
+    if (state.signInPromise) return state.signInPromise;
+    state.signInPromise = new Promise((resolve) => {
+      state.readyResolve = resolve;
+      showGate();
+      waitForGoogle().then(renderGoogleButton).catch((error) => {
+        showAuthError(error.message || "Google sign-in could not load");
+      });
+    }).finally(() => {
+      state.signInPromise = null;
+    });
+    return state.signInPromise;
   }
 
   async function initAuth() {
@@ -36,13 +70,7 @@
     }
 
     clearStoredCredential();
-    return new Promise((resolve) => {
-      state.readyResolve = resolve;
-      showGate();
-      waitForGoogle().then(renderGoogleButton).catch((error) => {
-        showAuthError(error.message || "Google sign-in could not load");
-      });
-    });
+    return requestSignIn();
   }
 
   async function logView(details = {}) {
@@ -112,7 +140,9 @@
     sessionStorage.setItem(credentialKey, result.credential);
     sessionStorage.setItem(profileKey, JSON.stringify(profile));
     hideGate();
-    if (state.readyResolve) state.readyResolve(profile);
+    const resolve = state.readyResolve;
+    state.readyResolve = null;
+    if (resolve) resolve(profile);
   }
 
   function showGate() {
@@ -183,7 +213,7 @@
   }
 
   function isExpired(profile) {
-    return !profile.exp || profile.exp * 1000 < Date.now() + 60000;
+    return !profile?.exp || profile.exp * 1000 < Date.now() + 60000;
   }
 
   function allowlist() {

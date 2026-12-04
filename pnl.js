@@ -941,10 +941,12 @@ async function storeOwnerInputs(event) {
     status.textContent = "Store a cost model before owner inputs.";
     return;
   }
+  clearOwnerRowErrors();
   let operatingInputs;
   try {
     operatingInputs = readOwnerForm();
   } catch (error) {
+    if (error.row) showOwnerRowError(error.row, error.message);
     status.textContent = error.message || "Owner inputs could not be read.";
     return;
   }
@@ -960,7 +962,9 @@ async function storeOwnerInputs(event) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    status.textContent = payload.error || "Owner inputs could not be stored.";
+    status.textContent = response.status === 401
+      ? "Your entries are still on the form. Sign in and click Store again."
+      : (payload.error || "Owner inputs could not be stored.");
     return;
   }
   status.textContent = "Owner inputs stored.";
@@ -995,6 +999,11 @@ function readOwnerForm() {
     const label = String(fieldValue(row, "label") || "").trim();
     const amount = readNumber(fieldValue(row, "amount"));
     if (!label && !amount) return;
+    if (!label || label.length > 60) {
+      const error = new Error("Enter a subscription name of 1 to 60 characters.");
+      error.row = row;
+      throw error;
+    }
     const club = fieldValue(row, "club");
     clubs[club].subscriptions.push({
       label,
@@ -1026,6 +1035,18 @@ function readOwnerForm() {
 
 function fieldValue(row, name) {
   return row.querySelector(`[data-field="${name}"]`)?.value;
+}
+
+function clearOwnerRowErrors() {
+  document.querySelectorAll(".owner-row-error").forEach((node) => node.remove());
+}
+
+function showOwnerRowError(row, message) {
+  const note = document.createElement("p");
+  note.className = "owner-row-error";
+  note.setAttribute("role", "alert");
+  note.textContent = message;
+  row.appendChild(note);
 }
 
 function readNumber(value) {
