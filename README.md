@@ -12,9 +12,9 @@ Amounts on the operating statement are AUD and ex GST.
 - A monthly owner amount becomes weekly with × 12/52. A weekly owner amount becomes monthly with × 52/12.
 - Monthly revenue includes a Mon–Sun week in full when that week sits inside the month. A week that crosses the month boundary is day-prorated (week revenue × days inside the month ÷ 7). Owner lines for a month use the monthly rate × days of the selected weeks that fall in the month ÷ days in the month.
 - Consulting is a percent of Hapana revenue plus a fixed amount. The percent uses Hapana revenue only. The fixed amount follows that line’s GST flag. Xero other income is not in the base.
-- Labour is Xero Payroll wages and super, allocated evenly across each day of the pay run and then summed into Mon–Sun weeks, plus workers compensation from the Xero profit and loss. Xero labour and the Xero profit and loss are already ex GST and are not divided.
+- Labour is Xero Payroll wages and super, allocated evenly across each day of the pay run and then summed into Mon–Sun weeks, plus workers compensation from the Xero profit and loss. Xero labour and the Xero profit and loss are already ex GST and are not divided. Personal trainers is a separate Xero expense line. It is not labour, so it is left out of both labour percentages, and it is not grouped into other operating expenses.
 - An inter-club recharge reduces labour at the “from” club and increases it at the “to” club. All-clubs totals net recharges to zero. Labour % of revenue is shown as booked (before the recharge) and recharge-adjusted.
-- Other operating expenses are the remaining Xero profit and loss lines. Xero accounts replaced by an owner line are left out, as are freight/courier, repairs and maintenance, travel, legal, interest, depreciation, equipment hire, motor vehicle, tools and equipment, and income tax. Wage, salary, payroll, and superannuation accounts are left out because labour comes from pay runs.
+- Other operating expenses are the remaining Xero profit and loss lines. Xero accounts replaced by an owner line are left out: rent, royalty, subscriptions (including computer, software, and IT), insurance, consulting, marketing, advertising, cleaning, bookkeeping (including professional fee and professional fees), accounting, and electricity (including telephone, internet, utilities, gas, and power). Water stays in other operating expenses. Personal trainers is shown on its own line instead. Also left out are freight/courier, repairs and maintenance, travel, legal, interest, depreciation, equipment hire, motor vehicle, tools and equipment, and income tax. Wage, salary, payroll, and superannuation accounts are left out because labour comes from pay runs. Gross profit and net profit rows are left out, as is every row in an untitled section.
 - Xero other income, such as an inter-club coach recharge, is shown below net operating profit. It is not revenue.
 
 The Xero snapshot is written by the Thursday cron. Opening the page only reads the blob.
@@ -26,7 +26,7 @@ Each owner line stores the amount as entered and a `gst` flag: `inc`, `ex`, or `
 | Line | Default frequency | Default GST |
 | --- | --- | --- |
 | Rent (every club) | monthly | ex |
-| Royalty (USD) | weekly | free |
+| Royalty (USD) | monthly | free |
 | Insurance | monthly | inc |
 | Consulting fee | weekly | inc |
 | Marketing agency fee | weekly | inc |
@@ -34,7 +34,7 @@ Each owner line stores the amount as entered and a `gst` flag: `inc`, `ex`, or `
 | Cleaning | weekly | inc |
 | Bookkeeping | weekly | inc |
 | Accounting | monthly | inc |
-| Electricity (estimate) | weekly | inc |
+| Electricity (estimate) | monthly | inc |
 | Subscriptions | monthly | inc |
 | Inter-club recharges | weekly | inc |
 
@@ -54,7 +54,7 @@ Owner inputs live on the existing private blob `pnl-cost-model.json`, in an opti
       "Bankstown": {
         "lines": {
           "rent": { "amount": 0, "frequency": "monthly", "gst": "ex" },
-          "royalty": { "amount": 0, "currency": "USD", "frequency": "weekly", "gst": "free" },
+          "royalty": { "amount": 0, "currency": "USD", "frequency": "monthly", "gst": "free" },
           "insurance": { "amount": 0, "frequency": "monthly", "gst": "inc" },
           "consulting": { "amount": 0, "frequency": "weekly", "gst": "inc", "percentOfRevenue": 0 },
           "marketingAgency": { "amount": 0, "frequency": "weekly", "gst": "inc" },
@@ -62,7 +62,7 @@ Owner inputs live on the existing private blob `pnl-cost-model.json`, in an opti
           "cleaning": { "amount": 0, "frequency": "weekly", "gst": "inc" },
           "bookkeeping": { "amount": 0, "frequency": "weekly", "gst": "inc" },
           "accounting": { "amount": 0, "frequency": "monthly", "gst": "inc" },
-          "electricity": { "amount": 0, "frequency": "weekly", "gst": "inc" }
+          "electricity": { "amount": 0, "frequency": "monthly", "gst": "inc" }
         },
         "subscriptions": [
           { "label": "Example subscription", "amount": 0, "frequency": "monthly", "gst": "inc" }
