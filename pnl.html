@@ -39,6 +39,7 @@
 
     <section id="pnlApp" hidden>
       <p id="pnlDisclaimer" class="pnl-disclaimer"></p>
+      <p id="pnlInputsBanner" class="pnl-disclaimer" hidden>Owner inputs not stored — showing modelled averages</p>
       <section class="toolbar pnl-chart-toolbar" aria-label="P&amp;L filters">
         <label class="filter">
           <span>Clubs</span>
@@ -95,7 +96,7 @@
       </section>
 
       <details id="modelledBlock" class="modelled-primary" open>
-      <summary>Modelled averages from the cost model</summary>
+      <summary id="modelledSummary">Owner inputs not stored — showing modelled averages</summary>
       <section class="trend-card pnl-statement" aria-label="Profit and loss statement">
         <div class="section-heading">
           <h2>Profit &amp; loss statement</h2>
@@ -128,7 +129,7 @@
     <details id="pnlAdmin" class="trend-card" hidden>
       <summary>Update cost model</summary>
       <form id="pnlOwnerForm" autocomplete="off">
-        <p class="note">Owner inputs are saved into the private cost model. Rent is ex GST at every club. Royalty is USD and GST-free. Every other amount defaults to inc GST and is stored ex GST. Xero labour is already ex GST. Leave a box empty to store zero.</p>
+        <p class="note">Owner inputs are saved into the private cost model. Rent is ex GST at every club. Royalty is USD, GST-free, and monthly. Electricity defaults to monthly. Weekly or Monthly is shown beside each amount. Every other amount defaults to inc GST and is stored ex GST. Xero labour is already ex GST. Leave a box empty to store zero.</p>
         <label class="filter">
           <span>AUD per 1 USD</span>
           <input id="pnlAudPerUsd" inputmode="decimal" aria-label="AUD per 1 USD" placeholder="AUD for one USD">
@@ -178,9 +179,9 @@
   <script src="dd-targets.js?v=2026-11-28-dd"></script>
   <script src="pnl-logic.js?v=2026-12-03-operating"></script>
   <script src="pnl-admin.js?v=2026-12-03-admin"></script>
-  <script src="pnl-operating.js?v=2026-12-03-operating"></script>
+  <script src="pnl-operating.js?v=2026-12-07-lines"></script>
   <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="pnl.js?v=2026-12-04-signin"></script>
+  <script src="pnl.js?v=2026-12-07-lines"></script>
 </body>
 </html>

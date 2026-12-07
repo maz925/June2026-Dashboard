@@ -65,6 +65,7 @@ function setupAdmin() {
   document.querySelector("#pnlAdminForm").addEventListener("submit", storeCostModel);
   document.querySelector("#pnlOwnerForm").addEventListener("submit", storeOwnerInputs);
   document.querySelector("#pnlOwnerForm").addEventListener("click", onOwnerFormClick);
+  document.querySelector("#pnlOwnerForm").addEventListener("change", syncAmountCaption);
   renderOwnerForm();
 }
 
@@ -139,6 +140,11 @@ function render() {
   document.querySelector("#viewFilterLabel").hidden = !operatingOn;
   document.querySelector("#monthFilterLabel").hidden = !operatingOn || selectedView() !== "monthly";
   const modelled = document.querySelector("#modelledBlock");
+  const inputsMissing = loaded && !operatingOn;
+  document.querySelector("#pnlInputsBanner").hidden = !inputsMissing;
+  document.querySelector("#modelledSummary").textContent = inputsMissing
+    ? "Owner inputs not stored — showing modelled averages"
+    : "Modelled averages from the cost model";
   modelled.classList.toggle("modelled-primary", !operatingOn);
   if (operatingOn) modelled.removeAttribute("open");
   else modelled.setAttribute("open", "");
@@ -860,14 +866,27 @@ function ownerClub(club, source, engine) {
   return `<fieldset class="owner-club"><legend>${escapeHtml(club)}</legend>${lines}</fieldset>`;
 }
 
+function frequencyWord(value) {
+  return value === "monthly" ? "Monthly" : "Weekly";
+}
+
+function amountCaption(base, frequency) {
+  return `${base} · ${frequencyWord(frequency)}`;
+}
+
+function amountField(base, frequency, value, label) {
+  return `<label class="owner-amount"><span data-amount-caption data-amount-base="${escapeHtml(base)}">${escapeHtml(amountCaption(base, frequency))}</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(value)}" aria-label="${escapeHtml(label || amountCaption(base, frequency))}"></label>`;
+}
+
 function ownerLine(club, def, line) {
   const gst = def.key === "royalty" ? "free" : (line.gst || def.gst);
   const frequency = line.frequency || def.frequency;
+  const base = `${def.label}${def.currency === "USD" ? " (USD)" : ""}`;
   const percent = def.percent
     ? `<label><span>Percent of revenue</span><input data-field="percent" inputmode="decimal" value="${escapeHtml(line.percentOfRevenue ? String(roundPercent(line.percentOfRevenue)) : "")}" aria-label="${escapeHtml(def.label)} percent"></label>`
     : "";
   return `<div class="owner-line" data-club="${escapeHtml(club)}" data-line="${def.key}">
-    <label><span>${escapeHtml(def.label)}${def.currency === "USD" ? " (USD)" : ""}</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(line.amount))}" aria-label="${escapeHtml(club)} ${escapeHtml(def.label)}"></label>
+    ${amountField(base, frequency, amountValue(line.amount), `${club} ${def.label}`)}
     ${percent}
     <label><span>Frequency</span><select data-field="frequency" aria-label="${escapeHtml(def.label)} frequency">${frequencyOptions(frequency)}</select></label>
     <label><span>GST</span><select data-field="gst" aria-label="${escapeHtml(def.label)} GST"${def.key === "royalty" ? " disabled" : ""}>${gstOptions(gst)}</select></label>
@@ -878,7 +897,7 @@ function subscriptionRow(item, engine) {
   return `<div class="owner-repeat" data-kind="subscription">
     ${clubSelect(item?.club || engine.CLUBS[0], "club", "Subscription club", engine)}
     <label><span>Name</span><input data-field="label" value="${escapeHtml(item?.label || "")}" aria-label="Subscription name"></label>
-    <label><span>Amount</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(item?.amount))}" aria-label="Subscription amount"></label>
+    ${amountField("Amount", item?.frequency || "monthly", amountValue(item?.amount), "Subscription amount")}
     <label><span>Frequency</span><select data-field="frequency">${frequencyOptions(item?.frequency || "monthly")}</select></label>
     <label><span>GST</span><select data-field="gst">${gstOptions(item?.gst || "inc")}</select></label>
     <button type="button" class="remove-row">Remove</button>
@@ -890,7 +909,7 @@ function rechargeRow(item, engine) {
     <label><span>Label</span><input data-field="label" value="${escapeHtml(item?.label || "")}" aria-label="Recharge label"></label>
     ${clubSelect(item?.fromClub || engine.CLUBS[0], "fromClub", "Recharge from club", engine)}
     ${clubSelect(item?.toClub || engine.CLUBS[1], "toClub", "Recharge to club", engine)}
-    <label><span>Amount</span><input data-field="amount" inputmode="decimal" value="${escapeHtml(amountValue(item?.amount))}" aria-label="Recharge amount"></label>
+    ${amountField("Amount", item?.frequency || "weekly", amountValue(item?.amount), "Recharge amount")}
     <label><span>Frequency</span><select data-field="frequency">${frequencyOptions(item?.frequency || "weekly")}</select></label>
     <label><span>GST</span><select data-field="gst">${gstOptions(item?.gst || "inc")}</select></label>
     <button type="button" class="remove-row">Remove</button>
@@ -920,6 +939,14 @@ function amountValue(value) {
 
 function roundPercent(share) {
   return Math.round(Number(share) * 10000) / 100;
+}
+
+function syncAmountCaption(event) {
+  const select = event.target;
+  if (select?.dataset?.field !== "frequency") return;
+  const caption = select.closest(".owner-line, .owner-repeat")?.querySelector("[data-amount-caption]");
+  if (!caption) return;
+  caption.textContent = amountCaption(caption.dataset.amountBase || "Amount", select.value);
 }
 
 function onOwnerFormClick(event) {

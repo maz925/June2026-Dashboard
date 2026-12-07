@@ -344,7 +344,7 @@ function pageDom() {
   add("pnlView", "select", { value: "weekly", options: [{ value: "weekly" }, { value: "monthly" }] });
   add("monthFilter", "select", { value: "all", options: [{ value: "all" }] });
   ["copyStatement", "downloadStatement", "copyOperating", "downloadOperating"].forEach((id) => add(id, "button"));
-  ["pnlEmpty", "pnlApp", "operatingBlock", "viewFilterLabel", "monthFilterLabel", "modelledBlock", "pnlAdmin", "connectionStatus", "sourceName"].forEach((id) => add(id));
+  ["pnlEmpty", "pnlApp", "operatingBlock", "viewFilterLabel", "monthFilterLabel", "modelledBlock", "modelledSummary", "pnlInputsBanner", "pnlAdmin", "connectionStatus", "sourceName"].forEach((id) => add(id));
   add("pnlAdminForm", "form");
   const ownerForm = add("pnlOwnerForm", "form");
   add("pnlOwnerStatus", "p");

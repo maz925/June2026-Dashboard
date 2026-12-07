@@ -71,7 +71,10 @@ test("owner GST defaults are ex GST for every club's rent, GST-free royalty, and
     assert.equal(validated.operating.clubs[club].lines.cleaning.gst, "inc");
     assert.equal(validated.operating.clubs[club].lines.bookkeeping.frequency, "weekly");
     assert.equal(validated.operating.clubs[club].lines.accounting.frequency, "monthly");
+    assert.equal(validated.operating.clubs[club].lines.electricity.frequency, "monthly");
   }
+  assert.equal(validated.operating.clubs.Woolooware.lines.royalty.frequency, "weekly");
+  assert.equal(validated.operating.clubs.Bankstown.lines.royalty.frequency, "monthly");
   assert.equal(validated.operating.clubs.Woolooware.lines.royalty.currency, "USD");
 });
 
@@ -81,6 +84,8 @@ test("an explicit GST override is kept, and a blank operating object stays valid
   });
   assert.equal(overridden.ok, true);
   assert.equal(overridden.operating.clubs.Bankstown.lines.cleaning.gst, "ex");
+  assert.equal(overridden.operating.clubs.Bankstown.lines.royalty.frequency, "monthly");
+  assert.equal(overridden.operating.clubs.Bankstown.lines.electricity.frequency, "monthly");
   assert.equal(overridden.operating.audPerUsd, 0);
   const empty = operating.validateOperating({});
   assert.equal(empty.ok, true);
@@ -351,6 +356,48 @@ test("Xero account classification keeps other opex, drops replaced and excluded 
   assert.equal(slice.workersComp, 2);
   assert.deepEqual(slice.otherOpex, [{ name: "Bank fees", amount: 1 }]);
   assert.deepEqual(slice.otherIncome, [{ name: "Coach recharge", amount: 3 }]);
+});
+
+test("untitled profit totals are left out, subscriptions replace computer and IT, and electricity replaces utilities but not water", () => {
+  const report = {
+    Reports: [{
+      Rows: [
+        {
+          RowType: "Section",
+          Title: "",
+          Rows: [
+            { RowType: "Row", Cells: [{ Value: "Gross Profit" }, { Value: "1.00" }] },
+            { RowType: "SummaryRow", Cells: [{ Value: "Net Profit" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Sundry" }, { Value: "1.00" }] }
+          ]
+        },
+        {
+          RowType: "Section",
+          Title: "Less Operating Expenses",
+          Rows: [
+            { RowType: "Row", Cells: [{ Value: "Gross Profit" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Net Profit" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Computer/IT Expense" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Computer/IT Expenses" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Telephone & Internet" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Utilities" }, { Value: "1.00" }] },
+            { RowType: "Row", Cells: [{ Value: "Water Expense" }, { Value: "1.00" }] }
+          ]
+        }
+      ]
+    }]
+  };
+  const slice = operating.sliceProfitAndLoss(report);
+  const names = slice.otherOpex.map((line) => line.name).concat(slice.otherIncome.map((line) => line.name));
+  assert.deepEqual(slice.otherOpex.map((line) => line.name), ["Water Expense"]);
+  assert.equal(names.includes("Gross Profit"), false);
+  assert.equal(names.includes("Net Profit"), false);
+  assert.equal(names.includes("Sundry"), false);
+  ["Computer/IT Expense", "Computer/IT Expenses", "Telephone & Internet", "Utilities"].forEach((name) => {
+    assert.equal(operating.classifyAccount({ sectionKind: "expense", name }).bucket, "exclude", name);
+  });
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Water Expense" }).bucket, "otherOpex");
+  assert.equal(operating.classifyAccount({ sectionKind: "unknown", name: "Sundry" }).bucket, "ignore");
 });
 
 test("Xero dates and the Thursday pull window use the latest completed Mon-Sun week", () => {

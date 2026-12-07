@@ -12,7 +12,7 @@
   // Every other owner-entered amount defaults to inc GST and is stored ex GST.
   const LINE_DEFS = [
     { key: "rent", label: "Rent", frequency: "monthly", gst: "ex" },
-    { key: "royalty", label: "Royalty", frequency: "weekly", gst: "free", currency: "USD" },
+    { key: "royalty", label: "Royalty", frequency: "monthly", gst: "free", currency: "USD" },
     { key: "insurance", label: "Insurance", frequency: "monthly", gst: "inc" },
     { key: "consulting", label: "Consulting fee", frequency: "weekly", gst: "inc", percent: true },
     { key: "marketingAgency", label: "Marketing agency fee", frequency: "weekly", gst: "inc" },
@@ -20,7 +20,7 @@
     { key: "cleaning", label: "Cleaning", frequency: "weekly", gst: "inc" },
     { key: "bookkeeping", label: "Bookkeeping", frequency: "weekly", gst: "inc" },
     { key: "accounting", label: "Accounting", frequency: "monthly", gst: "inc" },
-    { key: "electricity", label: "Electricity (estimate)", frequency: "weekly", gst: "inc" }
+    { key: "electricity", label: "Electricity (estimate)", frequency: "monthly", gst: "inc" }
   ];
 
   const LABOUR_LABELS = ["Wages", "Superannuation", "Workers compensation"];
@@ -41,7 +41,7 @@
   const OWNER_REPLACED_RULES = [
     { reason: "rent", pattern: /\brent\b/i },
     { reason: "royalty", pattern: /royalt/i },
-    { reason: "subscription", pattern: /subscription/i },
+    { reason: "subscription", pattern: /subscription|computer|software|\bIT\b/i },
     { reason: "insurance", pattern: /\binsurance\b/i },
     { reason: "consulting", pattern: /consult/i },
     { reason: "marketing", pattern: /marketing/i },
@@ -49,9 +49,10 @@
     { reason: "cleaning", pattern: /clean/i },
     { reason: "bookkeeping", pattern: /book\s*keep/i },
     { reason: "accounting", pattern: /\baccount(?:ing|ant|ants)\b/i },
-    { reason: "electricity", pattern: /electric|\bpower\b/i }
+    { reason: "electricity", pattern: /telephone|internet|utilit|gas|electric|\bpower\b/i }
   ];
 
+  const PROFIT_TOTAL = /^(gross|net)\s+profit$/i;
   const WORKERS_COMP = /workers?\s*comp|workcover|work\s*cover|workers?\s*compensation/i;
   const WAGES = /\bwages?\b|\bsalar(?:y|ies)\b|\bpayroll\b|\bsuperannuation\b|\bsuper\b/i;
 
@@ -244,12 +245,16 @@
       const rawAmount = cells.length ? (cells[cells.length - 1]?.Value ?? cells[cells.length - 1]?.value) : "";
       const amount = Number(String(rawAmount ?? "").replace(/,/g, ""));
       if (!name || !Number.isFinite(amount)) return;
-      out.push({ sectionKind: parentKind || "unknown", name, amount });
+      const sectionKind = parentKind || "unknown";
+      if (PROFIT_TOTAL.test(name) || sectionKind === "unknown") return;
+      out.push({ sectionKind, name, amount });
     });
   }
 
   function classifyAccount(row) {
     const name = String(row?.name || "");
+    if (PROFIT_TOTAL.test(name)) return { bucket: "ignore", reason: "profit-total" };
+    if (row?.sectionKind === "unknown" || !row?.sectionKind) return { bucket: "ignore", reason: "untitled-section" };
     if (row?.sectionKind === "income") return { bucket: "ignore", reason: "trading-income" };
     if (row?.sectionKind === "otherIncome") return { bucket: "otherIncome", reason: "other-income" };
     if (WORKERS_COMP.test(name)) return { bucket: "workersComp", reason: "workers-comp" };
@@ -260,9 +265,7 @@
     for (const rule of OWNER_REPLACED_RULES) {
       if (rule.pattern.test(name)) return { bucket: "exclude", reason: rule.reason };
     }
-    if (row?.sectionKind === "expense" || row?.sectionKind === "unknown" || !row?.sectionKind) {
-      return { bucket: "otherOpex", reason: "opex" };
-    }
+    if (row?.sectionKind === "expense") return { bucket: "otherOpex", reason: "opex" };
     return { bucket: "ignore", reason: "unclassified" };
   }
 
