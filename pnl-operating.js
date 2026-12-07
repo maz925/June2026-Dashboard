@@ -48,11 +48,13 @@
     { reason: "advertising", pattern: /advertis/i },
     { reason: "cleaning", pattern: /clean/i },
     { reason: "bookkeeping", pattern: /book\s*keep/i },
+    { reason: "bookkeeping", pattern: /professional\s+fees?/i },
     { reason: "accounting", pattern: /\baccount(?:ing|ant|ants)\b/i },
     { reason: "electricity", pattern: /telephone|internet|utilit|gas|electric|\bpower\b/i }
   ];
 
   const PROFIT_TOTAL = /^(gross|net)\s+profit$/i;
+  const PERSONAL_TRAINERS = /personal\s+trainers?/i;
   const WORKERS_COMP = /workers?\s*comp|workcover|work\s*cover|workers?\s*compensation/i;
   const WAGES = /\bwages?\b|\bsalar(?:y|ies)\b|\bpayroll\b|\bsuperannuation\b|\bsuper\b/i;
 
@@ -257,6 +259,7 @@
     if (row?.sectionKind === "unknown" || !row?.sectionKind) return { bucket: "ignore", reason: "untitled-section" };
     if (row?.sectionKind === "income") return { bucket: "ignore", reason: "trading-income" };
     if (row?.sectionKind === "otherIncome") return { bucket: "otherIncome", reason: "other-income" };
+    if (PERSONAL_TRAINERS.test(name)) return { bucket: "personalTrainers", reason: "personal-trainers" };
     if (WORKERS_COMP.test(name)) return { bucket: "workersComp", reason: "workers-comp" };
     if (WAGES.test(name)) return { bucket: "exclude", reason: "payroll" };
     for (const rule of EXCLUSION_RULES) {
@@ -271,16 +274,19 @@
 
   function sliceProfitAndLoss(body) {
     let workersComp = 0;
+    let personalTrainers = 0;
     const otherOpex = [];
     const otherIncome = [];
     parseProfitAndLoss(body).forEach((row) => {
       const classified = classifyAccount(row);
       if (classified.bucket === "workersComp") workersComp += row.amount;
+      else if (classified.bucket === "personalTrainers") personalTrainers += row.amount;
       else if (classified.bucket === "otherOpex") pushNamed(otherOpex, row.name, row.amount);
       else if (classified.bucket === "otherIncome") pushNamed(otherIncome, row.name, row.amount);
     });
     return {
       workersComp: round2(workersComp),
+      personalTrainers: round2(personalTrainers),
       otherOpex: otherOpex.map((line) => ({ name: line.name, amount: round2(line.amount) })),
       otherIncome: otherIncome.map((line) => ({ name: line.name, amount: round2(line.amount) }))
     };
@@ -607,6 +613,7 @@
       });
     });
     let workersComp = 0;
+    let personalTrainers = 0;
     const otherOpex = [];
     const otherIncome = [];
     relevant.forEach((week) => {
@@ -614,12 +621,14 @@
       if (!stored) return;
       const share = view === "monthly" ? weekShare(week, month).share : 1;
       workersComp += (Number(stored.workersComp) || 0) * share;
+      personalTrainers += (Number(stored.personalTrainers) || 0) * share;
       (stored.otherOpex || []).forEach((line) => pushNamed(otherOpex, line.name, (Number(line.amount) || 0) * share));
       (stored.otherIncome || []).forEach((line) => pushNamed(otherIncome, line.name, (Number(line.amount) || 0) * share));
     });
     pushLine(lines, { section: "labour", label: "Wages", amount: wages });
     pushLine(lines, { section: "labour", label: "Superannuation", amount: superAmount });
     pushLine(lines, { section: "labour", label: "Workers compensation", amount: workersComp });
+    pushLine(lines, { section: "trainers", label: "Personal trainers", amount: personalTrainers });
     (operating.recharges || []).forEach((recharge) => {
       const amount = periodRate(recharge, view, operating.audPerUsd) * multiplier;
       if (!amount) return;
@@ -689,7 +698,7 @@
       part.lines.forEach((line) => pushLine(merged, line));
       (part.otherIncome || []).forEach((line) => pushNamed(income, line.label, line.amount));
     });
-    const lines = merged.filter((line) => line.section === "owner" || line.section === "labour" || Math.abs(line.amount) >= 0.005);
+    const lines = merged.filter((line) => line.section === "owner" || line.section === "labour" || line.section === "trainers" || Math.abs(line.amount) >= 0.005);
     const membership = round2(rows.reduce((sum, part) => sum + part.membership, 0));
     const otherRevenue = round2(rows.reduce((sum, part) => sum + part.otherRevenue, 0));
     const sameClub = rows.every((part) => part.club === rows[0].club);
@@ -723,6 +732,7 @@
     const owners = period.lines.filter((line) => line.section === "owner");
     const labour = LABOUR_LABELS.map((label) => period.lines.find((line) => line.section === "labour" && line.label === label)).filter(Boolean);
     const recharges = period.lines.filter((line) => line.section === "recharge");
+    const trainers = period.lines.filter((line) => line.section === "trainers");
     const opex = period.lines.filter((line) => line.section === "opex");
     const totalExpenses = round2(period.lines.reduce((sum, line) => sum + line.amount, 0));
     const rows = [
@@ -734,6 +744,7 @@
       ...owners.map((line) => row(line.label, line.amount)),
       ...labour.map((line) => row(line.label, line.amount)),
       ...recharges.map((line) => row(line.label, line.amount)),
+      ...trainers.map((line) => row(line.label, line.amount)),
       ...opex.map((line) => row(line.label, line.amount)),
       row("Total operating expenses", totalExpenses, "total"),
       row("Net operating profit", period.netOperatingProfit, "grand"),

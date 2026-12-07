@@ -398,6 +398,80 @@ test("untitled profit totals are left out, subscriptions replace computer and IT
   });
   assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Water Expense" }).bucket, "otherOpex");
   assert.equal(operating.classifyAccount({ sectionKind: "unknown", name: "Sundry" }).bucket, "ignore");
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Professional Fees" }).bucket, "exclude");
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Professional Fee" }).bucket, "exclude");
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Personal Trainers" }).bucket, "personalTrainers");
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Personal Trainer" }).bucket, "personalTrainers");
+});
+
+test("personal trainers is its own line and stays out of labour and other operating expenses", () => {
+  const validated = operating.validateOperating({});
+  const report = {
+    Reports: [{
+      Rows: [{
+        RowType: "Section",
+        Title: "Less Operating Expenses",
+        Rows: [
+          { RowType: "Row", Cells: [{ Value: "Professional Fees" }, { Value: "1.00" }] },
+          { RowType: "Row", Cells: [{ Value: "Professional Fee" }, { Value: "1.00" }] },
+          { RowType: "Row", Cells: [{ Value: "Personal Trainer" }, { Value: "2.00" }] },
+          { RowType: "Row", Cells: [{ Value: "Personal Trainers" }, { Value: "3.00" }] },
+          { RowType: "Row", Cells: [{ Value: "Water Expense" }, { Value: "1.00" }] }
+        ]
+      }]
+    }]
+  };
+  const slice = operating.sliceProfitAndLoss(report);
+  assert.equal(slice.personalTrainers, 5);
+  assert.deepEqual(slice.otherOpex.map((line) => line.name), ["Water Expense"]);
+  const weekRow = week("2026-01-11", { dd: 20, pos: 0 });
+  const xeroClub = {
+    payRuns: [{
+      payRunId: "run-1",
+      status: "POSTED",
+      startDate: "2026-01-05",
+      endDate: "2026-01-11",
+      wages: 10,
+      super: 1
+    }],
+    weeks: {
+      "2026-01-11": {
+        workersComp: 0,
+        personalTrainers: slice.personalTrainers,
+        otherOpex: slice.otherOpex,
+        otherIncome: []
+      }
+    }
+  };
+  const first = operating.buildClubPeriod({
+    club: "Bankstown",
+    operating: validated.operating,
+    weeks: [weekRow],
+    xeroClub,
+    view: "weekly"
+  });
+  const second = operating.buildClubPeriod({
+    club: "580G",
+    operating: validated.operating,
+    weeks: [weekRow],
+    xeroClub,
+    view: "weekly"
+  });
+  const trainers = (period) => period.lines.find((line) => line.label === "Personal trainers");
+  assert.equal(trainers(first).section, "trainers");
+  assert.equal(trainers(first).amount, 5);
+  assert.equal(first.lines.some((line) => line.section === "opex" && line.label === "Personal trainers"), false);
+  assert.equal(first.labourBooked, 11);
+  assert.equal(first.labourBookedPct, 55);
+  assert.equal(first.netOperatingProfit, 20 - 11 - 5 - 1);
+  const table = operating.statementRows(first);
+  assert.equal(table.find((line) => line.label === "Personal trainers").amount, 5);
+  assert.ok(table.findIndex((line) => line.label === "Workers compensation") < table.findIndex((line) => line.label === "Personal trainers"));
+  assert.ok(table.findIndex((line) => line.label === "Personal trainers") < table.findIndex((line) => line.label === "Water Expense"));
+  const total = operating.combinePeriods([first, second]);
+  assert.equal(trainers(total).amount, 10);
+  assert.equal(total.labourBooked, 22);
+  assert.equal(operating.statementRows(total).find((line) => line.label === "Personal trainers").amount, 10);
 });
 
 test("Xero dates and the Thursday pull window use the latest completed Mon-Sun week", () => {
