@@ -518,13 +518,32 @@
 
   function pushLine(lines, line) {
     const existing = lines.find((item) => item.section === line.section && item.label === line.label);
-    if (existing) existing.amount = round2(existing.amount + line.amount);
-    else lines.push({ section: line.section, label: line.label, amount: round2(line.amount) });
+    if (existing) {
+      if (existing.missing || line.missing) {
+        existing.missing = true;
+        existing.amount = null;
+      } else existing.amount = round2(existing.amount + line.amount);
+      return;
+    }
+    lines.push({
+      section: line.section,
+      label: line.label,
+      amount: line.missing ? null : round2(line.amount),
+      ...(line.missing ? { missing: true } : {})
+    });
   }
 
   function percentOf(amount, revenue) {
-    if (!revenue) return null;
+    if (!revenue || amount == null || !Number.isFinite(amount)) return null;
     return round1(amount / revenue * 100);
+  }
+
+  function payRunsCover(xeroClub, weekEndings, view, month) {
+    return (xeroClub?.payRuns || []).some((run) => allocatePayRun(run).some((day) => {
+      if (!weekEndings.has(day.weekEnding)) return false;
+      if (view === "monthly" && month && month !== "all" && day.date.slice(0, 7) !== month) return false;
+      return true;
+    }));
   }
 
   function buildClubPeriod({ club, operating, weeks, xeroClub, view, month }) {
@@ -625,8 +644,13 @@
       (stored.otherOpex || []).forEach((line) => pushNamed(otherOpex, line.name, (Number(line.amount) || 0) * share));
       (stored.otherIncome || []).forEach((line) => pushNamed(otherIncome, line.name, (Number(line.amount) || 0) * share));
     });
-    pushLine(lines, { section: "labour", label: "Wages", amount: wages });
-    pushLine(lines, { section: "labour", label: "Superannuation", amount: superAmount });
+    const labourMissing = !payRunsCover(xeroClub, weekEndings, view, month);
+    pushLine(lines, labourMissing
+      ? { section: "labour", label: "Wages", missing: true }
+      : { section: "labour", label: "Wages", amount: wages });
+    pushLine(lines, labourMissing
+      ? { section: "labour", label: "Superannuation", missing: true }
+      : { section: "labour", label: "Superannuation", amount: superAmount });
     pushLine(lines, { section: "labour", label: "Workers compensation", amount: workersComp });
     pushLine(lines, { section: "trainers", label: "Personal trainers", amount: personalTrainers });
     (operating.recharges || []).forEach((recharge) => {
@@ -641,7 +665,8 @@
 
     const warnings = [];
     if (!xeroClub) warnings.push("xero-missing");
-    else if (relevant.some((week) => !xeroClub.weeks?.[week.weekEnding])) warnings.push("xero-partial");
+    if (labourMissing) warnings.push("labour-missing");
+    if (xeroClub && relevant.some((week) => !xeroClub.weeks?.[week.weekEnding])) warnings.push("xero-partial");
 
     return finishPeriod({
       club,
@@ -658,13 +683,14 @@
       otherIncome: otherIncome
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((line) => ({ label: line.name, amount: round2(line.amount) })),
-      warnings
+      warnings,
+      labourMissing
     });
   }
 
   function finishPeriod(period) {
-    const labour = labourFromLines(period.lines);
-    const expenses = round2(period.lines.reduce((sum, line) => sum + line.amount, 0));
+    const labour = labourFromLines(period.lines, period.labourMissing);
+    const expenses = round2(period.lines.reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0));
     const otherIncomeTotal = round2((period.otherIncome || []).reduce((sum, line) => sum + line.amount, 0));
     const netOperatingProfit = round2(period.revenue - expenses);
     return {
@@ -679,7 +705,9 @@
     };
   }
 
-  function labourFromLines(lines) {
+  function labourFromLines(lines, labourMissing) {
+    const wagesMissing = (lines || []).some((line) => line.section === "labour" && (line.label === "Wages" || line.label === "Superannuation") && line.missing);
+    if (labourMissing || wagesMissing) return { labourBooked: null, labourAdjusted: null };
     const amount = (label) => lines.find((line) => line.section === "labour" && line.label === label)?.amount || 0;
     const recharges = lines.filter((line) => line.section === "recharge").reduce((sum, line) => sum + line.amount, 0);
     const labourBooked = round2(amount("Wages") + amount("Superannuation") + amount("Workers compensation"));
@@ -715,7 +743,8 @@
       revenue: round2(membership + otherRevenue),
       lines,
       otherIncome: income.map((line) => ({ label: line.name, amount: round2(line.amount) })),
-      warnings: [...new Set(rows.flatMap((part) => part.warnings || []))]
+      warnings: [...new Set(rows.flatMap((part) => part.warnings || []))],
+      labourMissing: rows.some((part) => part.labourMissing)
     });
   }
 
@@ -731,6 +760,9 @@
     const heading = (label) => ({ label, amount: null, pct: null, emphasis: "section" });
     const owners = period.lines.filter((line) => line.section === "owner");
     const labour = LABOUR_LABELS.map((label) => period.lines.find((line) => line.section === "labour" && line.label === label)).filter(Boolean);
+    const labourRow = (line) => line.missing
+      ? { label: line.label, amount: null, pct: null, note: "Xero labour not stored yet" }
+      : row(line.label, line.amount);
     const recharges = period.lines.filter((line) => line.section === "recharge");
     const trainers = period.lines.filter((line) => line.section === "trainers");
     const opex = period.lines.filter((line) => line.section === "opex");
@@ -742,7 +774,7 @@
       row("Total revenue", revenue, "total"),
       heading("Operating expenses"),
       ...owners.map((line) => row(line.label, line.amount)),
-      ...labour.map((line) => row(line.label, line.amount)),
+      ...labour.map(labourRow),
       ...recharges.map((line) => row(line.label, line.amount)),
       ...trainers.map((line) => row(line.label, line.amount)),
       ...opex.map((line) => row(line.label, line.amount)),

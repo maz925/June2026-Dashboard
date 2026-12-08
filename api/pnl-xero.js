@@ -3,7 +3,7 @@ const { authoriseRead, authoriseMutation } = require("./access");
 const operating = require("../pnl-operating");
 
 const STORAGE_PATH = "pnl-xero.json";
-const XERO_SCOPES = "accounting.reports.read payroll.payruns.read payroll.payslip.read";
+const XERO_SCOPES = "accounting.reports.profitandloss.read payroll.payruns.read payroll.payslip.read";
 const TOKEN_URL = "https://identity.xero.com/connect/token";
 const XERO_CLUBS = [
   { club: "Bankstown", env: "BANKSTOWN" },

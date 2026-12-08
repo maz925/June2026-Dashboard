@@ -237,7 +237,17 @@ test("recharges move labour between clubs and net to zero for all clubs", () => 
   const shared = {
     operating: validated.operating,
     weeks: [week("2026-01-11", { dd: 100, pos: 0 })],
-    xeroClub: { payRuns: [], weeks: { "2026-01-11": { workersComp: 0, otherOpex: [], otherIncome: [] } } },
+    xeroClub: {
+      payRuns: [{
+        payRunId: "run-1",
+        status: "POSTED",
+        startDate: "2026-01-05",
+        endDate: "2026-01-11",
+        wages: 0,
+        super: 0
+      }],
+      weeks: { "2026-01-11": { workersComp: 0, otherOpex: [], otherIncome: [] } }
+    },
     view: "weekly"
   };
   const from = operating.buildClubPeriod({ ...shared, club: "Bankstown" });
@@ -472,6 +482,85 @@ test("personal trainers is its own line and stays out of labour and other operat
   assert.equal(trainers(total).amount, 10);
   assert.equal(total.labourBooked, 22);
   assert.equal(operating.statementRows(total).find((line) => line.label === "Personal trainers").amount, 10);
+});
+
+test("wages and super stay unmarked until a pay run covers the selected weeks", () => {
+  const validated = operating.validateOperating({});
+  const selected = week("2026-01-11", { dd: 20, pos: 0 });
+  const weeks = {
+    "2026-01-11": {
+      workersComp: 2,
+      personalTrainers: 0,
+      otherOpex: [{ name: "Water Expense", amount: 1 }],
+      otherIncome: []
+    }
+  };
+  const missing = operating.buildClubPeriod({
+    club: "Bankstown",
+    operating: validated.operating,
+    weeks: [selected],
+    xeroClub: { payRuns: [], weeks },
+    view: "weekly"
+  });
+  const table = operating.statementRows(missing);
+  assert.equal(missing.warnings.includes("labour-missing"), true);
+  assert.equal(missing.warnings.includes("xero-missing"), false);
+  assert.equal(table.find((line) => line.label === "Wages").note, "Xero labour not stored yet");
+  assert.equal(table.find((line) => line.label === "Superannuation").note, "Xero labour not stored yet");
+  assert.equal(table.find((line) => line.label === "Wages").amount, null);
+  assert.equal(table.find((line) => line.label === "Workers compensation").amount, 2);
+  assert.equal(missing.labourBooked, null);
+  assert.equal(missing.labourBookedPct, null);
+  assert.equal(missing.labourAdjustedPct, null);
+  assert.equal(table.find((line) => line.label === "Labour % of revenue, as booked").pct, null);
+  assert.equal(missing.netOperatingProfit, 17);
+  assert.equal(operating.classifyAccount({ sectionKind: "expense", name: "Wages" }).bucket, "exclude");
+
+  const outside = operating.buildClubPeriod({
+    club: "Bankstown",
+    operating: validated.operating,
+    weeks: [selected],
+    xeroClub: {
+      payRuns: [{
+        payRunId: "later",
+        status: "POSTED",
+        startDate: "2026-02-02",
+        endDate: "2026-02-08",
+        wages: 9,
+        super: 1
+      }],
+      weeks
+    },
+    view: "weekly"
+  });
+  assert.equal(outside.labourMissing, true);
+  assert.equal(operating.statementRows(outside).find((line) => line.label === "Wages").note, "Xero labour not stored yet");
+
+  const covered = operating.buildClubPeriod({
+    club: "580G",
+    operating: validated.operating,
+    weeks: [selected],
+    xeroClub: {
+      payRuns: [{
+        payRunId: "run-1",
+        status: "POSTED",
+        startDate: "2026-01-05",
+        endDate: "2026-01-11",
+        wages: 4,
+        super: 1
+      }],
+      weeks
+    },
+    view: "weekly"
+  });
+  assert.equal(covered.labourMissing, false);
+  assert.equal(covered.lines.find((line) => line.label === "Wages").amount, 4);
+  assert.equal(covered.labourBooked, 7);
+  assert.equal(covered.labourBookedPct, 35);
+  const total = operating.combinePeriods([missing, covered]);
+  assert.equal(total.labourMissing, true);
+  assert.equal(operating.statementRows(total).find((line) => line.label === "Wages").note, "Xero labour not stored yet");
+  assert.equal(total.labourBookedPct, null);
 });
 
 test("Xero dates and the Thursday pull window use the latest completed Mon-Sun week", () => {
