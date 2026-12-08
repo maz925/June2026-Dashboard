@@ -115,8 +115,11 @@ test("the Thursday pull stores pay runs and classified P&L lines without returni
         urls.push(String(url));
         if (String(url).includes("identity.xero.com")) {
           assert.equal(String(options.headers.Authorization).startsWith("Basic "), true);
-          assert.equal(options.body.includes("grant_type=client_credentials"), true);
-          assert.equal(decodeURIComponent(options.body).includes(XERO_SCOPES), true);
+          const body = decodeURIComponent(options.body);
+          assert.equal(body.includes("grant_type=client_credentials"), true);
+          assert.match(body, /scope=accounting\.reports\.profitandloss\.read payroll\.payruns\.read payroll\.payslip\.read/);
+          assert.equal(body.includes("accounting.reports.read"), false);
+          assert.equal(XERO_SCOPES, "accounting.reports.profitandloss.read payroll.payruns.read payroll.payslip.read");
           return jsonResponse({ access_token: "token-1" });
         }
         if (String(url).includes("/connections")) return jsonResponse([{ tenantId: "tenant-1" }]);

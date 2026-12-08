@@ -551,7 +551,8 @@ function statementHtml(rows) {
 
 function statementRow(row) {
   if (row.emphasis === "section") return `<tr class="section"><th scope="colgroup" colspan="3">${escapeHtml(row.label)}</th></tr>`;
-  return `<tr class="${escapeHtml(row.emphasis)}"><th scope="row">${escapeHtml(row.label)}</th><td class="num">${statementMoney(row.amount)}</td><td class="num">${statementPercent(row.pct)}</td></tr>`;
+  const amount = row.note ? escapeHtml(row.note) : statementMoney(row.amount);
+  return `<tr class="${escapeHtml(row.emphasis)}"><th scope="row">${escapeHtml(row.label)}</th><td class="num">${amount}</td><td class="num">${statementPercent(row.pct)}</td></tr>`;
 }
 
 function statementMoney(value) {
@@ -573,7 +574,8 @@ function statementCsv(rows) {
       lines.push(`"${row.label.replace(/"/g, "\"\"")}",,`);
       return;
     }
-    lines.push(`"${row.label.replace(/"/g, "\"\"")}",${row.amount ?? ""},${row.pct ?? ""}`);
+    const amount = row.note ? `"${row.note.replace(/"/g, "\"\"")}"` : (row.amount ?? "");
+    lines.push(`"${row.label.replace(/"/g, "\"\"")}",${amount},${row.pct ?? ""}`);
   });
   return lines.join("\n");
 }
@@ -711,7 +713,7 @@ function operatingCaption(period, clubs, view) {
 function operatingNote(period) {
   const warnings = new Set(period?.warnings || []);
   const parts = ["Amounts are AUD ex GST. Consulting percent uses Hapana revenue only. Xero other income is below net operating profit. Labour is Xero wages and super, allocated by day, plus workers compensation."];
-  if (warnings.has("xero-missing")) parts.push("Xero labour has not been stored yet.");
+  if (warnings.has("xero-missing") || warnings.has("labour-missing")) parts.push("Xero labour has not been stored yet.");
   if (warnings.has("xero-partial")) parts.push("The Xero P&L is missing for some weeks in this range.");
   const failed = [...new Set((state.xero?.failures || []).map((failure) => failure.club).filter(Boolean))];
   if (failed.length) parts.push(`The last Xero pull reported a problem for ${failed.join(", ")}.`);
