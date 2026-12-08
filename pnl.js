@@ -66,7 +66,58 @@ function setupAdmin() {
   document.querySelector("#pnlOwnerForm").addEventListener("submit", storeOwnerInputs);
   document.querySelector("#pnlOwnerForm").addEventListener("click", onOwnerFormClick);
   document.querySelector("#pnlOwnerForm").addEventListener("change", syncAmountCaption);
+  document.querySelector("#pnlXeroPull").hidden = false;
+  document.querySelector("#pullXero").addEventListener("click", pullXeroData);
   renderOwnerForm();
+}
+
+async function pullXeroData() {
+  const button = document.querySelector("#pullXero");
+  const status = document.querySelector("#pnlXeroStatus");
+  button.disabled = true;
+  status.textContent = "Pulling from Xero… this can take up to a minute";
+  try {
+    const response = await (window.DashboardUI?.fetch || fetch)("/api/pnl-xero?weeks=8", {
+      method: "POST",
+      headers: { Accept: "application/json" }
+    });
+    const payload = await response.json().catch(() => ({}));
+    const completed = response.ok || response.status === 207;
+    status.textContent = completed
+      ? xeroPullResult(payload)
+      : (payload.error || "Xero data could not be pulled.");
+    if (!completed) return;
+    await loadStoredXero();
+    render();
+  } catch (error) {
+    status.textContent = "Xero data could not be pulled.";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function xeroPullResult(payload) {
+  const clubs = Array.isArray(payload.clubs) ? payload.clubs.filter(Boolean) : [];
+  const when = payload.updated ? formatStamp(payload.updated) : "";
+  const failures = (Array.isArray(payload.failures) ? payload.failures : []).map((failure) => {
+    const club = failure?.club || "A club";
+    const message = failure?.error || "Xero request failed";
+    return `${club}: ${message}`;
+  });
+  const stored = `Xero data stored${when ? ` ${when}` : ""}${clubs.length ? ` for ${clubs.join(", ")}` : ""}.`;
+  return failures.length ? `${stored} ${failures.join(" ")}` : stored;
+}
+
+function formatStamp(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return formatIso(value);
+  return date.toLocaleString("en-AU", { timeZone: "Australia/Sydney", dateStyle: "medium", timeStyle: "short" });
+}
+
+async function loadStoredXero() {
+  const fetchImpl = window.DashboardUI?.fetch || fetch;
+  const xeroResponse = await fetchImpl("/api/pnl-xero?stored=1", { headers: { Accept: "application/json" } });
+  if (xeroResponse.ok) state.xero = await xeroResponse.json();
 }
 
 async function storeCostModel(event) {

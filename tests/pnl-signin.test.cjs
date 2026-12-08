@@ -345,6 +345,11 @@ function pageDom() {
   add("monthFilter", "select", { value: "all", options: [{ value: "all" }] });
   ["copyStatement", "downloadStatement", "copyOperating", "downloadOperating"].forEach((id) => add(id, "button"));
   ["pnlEmpty", "pnlApp", "operatingBlock", "viewFilterLabel", "monthFilterLabel", "modelledBlock", "modelledSummary", "pnlInputsBanner", "pnlAdmin", "connectionStatus", "sourceName"].forEach((id) => add(id));
+  const xeroPull = add("pnlXeroPull");
+  xeroPull.hidden = true;
+  const pullXero = add("pullXero", "button");
+  pullXero.disabled = false;
+  add("pnlXeroStatus", "p");
   add("pnlAdminForm", "form");
   const ownerForm = add("pnlOwnerForm", "form");
   add("pnlOwnerStatus", "p");
@@ -370,9 +375,9 @@ function subscriptionRow(document, { label, amount }) {
   return row;
 }
 
-async function bootOwnerPage(fetchImpl) {
+async function bootOwnerPage(fetchImpl, email = "maz@pp5holdings.com.au") {
   const { document, ownerForm } = pageDom();
-  const storage = new Map([["ufcgym_google_profile", JSON.stringify({ email: "maz@pp5holdings.com.au" })]]);
+  const storage = new Map([["ufcgym_google_profile", JSON.stringify({ email })]]);
   const context = {
     document,
     sessionStorage: {
@@ -451,4 +456,61 @@ test("a subscription amount without a name stays on the form and is not submitte
   assert.equal(row.querySelector("[data-field=\"amount\"]").value, "7");
   assert.equal(row.parent.id, "pnlOwnerSubscriptions");
   assert.match(row.querySelector(".owner-row-error").textContent, /1 to 60 characters/);
+});
+
+test("an admin can pull eight weeks of Xero data with the signed-in fetch", async () => {
+  let release;
+  const started = new Promise((resolve) => { release = resolve; });
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    const href = String(url);
+    calls.push({ href, method: options.method || "GET" });
+    if (href.includes("weeks=8")) {
+      await started;
+      return {
+        ok: false,
+        status: 207,
+        json: async () => ({
+          stored: true,
+          updated: "2026-01-11T01:00:00.000Z",
+          clubs: ["Bankstown", "580G"],
+          failures: [{ club: "Woolooware", error: "Xero token request failed (400)" }]
+        })
+      };
+    }
+    if (href.includes("pnl-cost-model")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ loaded: false, asAt: "2026-01-01", sourceNote: "", sets: [{ effectiveFrom: "2026-01-01" }] })
+      };
+    }
+    if (href.includes("stored=1")) {
+      return { ok: true, status: 200, json: async () => ({ clubs: { Bankstown: { payRuns: [], weeks: {} } }, updated: "2026-01-11T01:00:00.000Z", failures: [] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ rolling: [] }) };
+  };
+  const { document } = await bootOwnerPage(fetchImpl);
+  const button = document.querySelector("#pullXero");
+  const status = document.querySelector("#pnlXeroStatus");
+  assert.equal(document.querySelector("#pnlXeroPull").hidden, false);
+  assert.equal(button.disabled, false);
+  const storedBefore = calls.filter((call) => call.href.includes("stored=1")).length;
+  const pending = button.listeners.click[0]();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(button.disabled, true);
+  assert.match(status.textContent, /Pulling from Xero… this can take up to a minute/);
+  release();
+  await pending;
+  assert.equal(button.disabled, false);
+  assert.equal(calls.filter((call) => call.href.includes("/api/pnl-xero?weeks=8") && call.method === "POST").length, 1);
+  assert.equal(calls.filter((call) => call.href.includes("stored=1")).length, storedBefore + 1);
+  assert.match(status.textContent, /Bankstown, 580G/);
+  assert.match(status.textContent, /Woolooware: Xero token request failed \(400\)/);
+});
+
+test("someone who is not a P&L admin does not see the Xero pull", async () => {
+  const { document } = await bootOwnerPage(modelFetch(), "person@example.com");
+  assert.equal(document.querySelector("#pnlXeroPull").hidden, true);
+  assert.equal(document.querySelector("#pullXero").listeners.click, undefined);
 });
