@@ -142,10 +142,13 @@
     };
   }
 
-  function weekWindows(now, count) {
+  const MAX_PULL_WEEKS = 52;
+
+  function weekWindows(now, count, skip = 0) {
     const latest = latestCompletedWeek(now);
-    const weeks = Math.max(1, Math.min(12, Math.floor(Number(count) || 1)));
-    return Array.from({ length: weeks }, (_, index) => shiftWeek(latest, index * -7));
+    const weeks = Math.max(1, Math.min(MAX_PULL_WEEKS, Math.floor(Number(count) || 1)));
+    const offset = Math.max(0, Math.floor(Number(skip) || 0));
+    return Array.from({ length: weeks }, (_, index) => shiftWeek(latest, (offset + index) * -7));
   }
 
   function payRunSince(windows) {
@@ -521,16 +524,22 @@
     if (existing) {
       if (existing.missing || line.missing) {
         existing.missing = true;
+        existing.partial = false;
         existing.amount = null;
-      } else existing.amount = round2(existing.amount + line.amount);
+      } else {
+        existing.amount = round2(existing.amount + line.amount);
+        if (line.partial) existing.partial = true;
+      }
       return;
     }
-    lines.push({
+    const next = {
       section: line.section,
       label: line.label,
-      amount: line.missing ? null : round2(line.amount),
-      ...(line.missing ? { missing: true } : {})
-    });
+      amount: line.missing ? null : round2(line.amount)
+    };
+    if (line.missing) next.missing = true;
+    if (line.partial) next.partial = true;
+    lines.push(next);
   }
 
   function percentOf(amount, revenue) {
@@ -538,12 +547,46 @@
     return round1(amount / revenue * 100);
   }
 
-  function payRunsCover(xeroClub, weekEndings, view, month) {
+  function weekCoveredByPayRun(xeroClub, weekEnding, view, month) {
     return (xeroClub?.payRuns || []).some((run) => allocatePayRun(run).some((day) => {
-      if (!weekEndings.has(day.weekEnding)) return false;
+      if (day.weekEnding !== weekEnding) return false;
       if (view === "monthly" && month && month !== "all" && day.date.slice(0, 7) !== month) return false;
       return true;
     }));
+  }
+
+  function coverageFor(xeroClub, weeks, view, month) {
+    const selected = (weeks || []).filter((week) => view !== "monthly" || weekShare(week, month).overlap > 0);
+    return {
+      weeks: selected.length,
+      pnl: selected.filter((week) => xeroClub?.weeks?.[week.weekEnding]).length,
+      labour: selected.filter((week) => weekCoveredByPayRun(xeroClub, week.weekEnding, view, month)).length
+    };
+  }
+
+  function coverageSentence(coverage) {
+    if (!coverage?.weeks) return "";
+    if (coverage.pnl >= coverage.weeks && coverage.labour >= coverage.weeks) return "";
+    return `Xero P&L covers ${coverage.pnl} of ${coverage.weeks} selected weeks; Xero labour covers ${coverage.labour} of ${coverage.weeks} weeks`;
+  }
+
+  function coverageNotes(periods) {
+    const list = (periods || []).filter((period) => period?.coverage);
+    const lines = [];
+    list.forEach((period) => {
+      const text = coverageSentence(period.coverage);
+      if (!text) return;
+      lines.push(list.length > 1 ? `${period.club}: ${text}` : text);
+    });
+    if (list.length > 1) {
+      const text = coverageSentence({
+        weeks: list[0].coverage.weeks,
+        pnl: Math.min(...list.map((period) => period.coverage.pnl)),
+        labour: Math.min(...list.map((period) => period.coverage.labour))
+      });
+      if (text) lines.push(`All clubs: ${text}`);
+    }
+    return lines;
   }
 
   function buildClubPeriod({ club, operating, weeks, xeroClub, view, month }) {
@@ -644,13 +687,15 @@
       (stored.otherOpex || []).forEach((line) => pushNamed(otherOpex, line.name, (Number(line.amount) || 0) * share));
       (stored.otherIncome || []).forEach((line) => pushNamed(otherIncome, line.name, (Number(line.amount) || 0) * share));
     });
-    const labourMissing = !payRunsCover(xeroClub, weekEndings, view, month);
+    const coverage = coverageFor(xeroClub, relevant, view, month);
+    const labourMissing = coverage.weeks > 0 && coverage.labour === 0;
+    const labourPartial = coverage.labour > 0 && coverage.labour < coverage.weeks;
     pushLine(lines, labourMissing
       ? { section: "labour", label: "Wages", missing: true }
-      : { section: "labour", label: "Wages", amount: wages });
+      : { section: "labour", label: "Wages", amount: wages, partial: labourPartial });
     pushLine(lines, labourMissing
       ? { section: "labour", label: "Superannuation", missing: true }
-      : { section: "labour", label: "Superannuation", amount: superAmount });
+      : { section: "labour", label: "Superannuation", amount: superAmount, partial: labourPartial });
     pushLine(lines, { section: "labour", label: "Workers compensation", amount: workersComp });
     pushLine(lines, { section: "trainers", label: "Personal trainers", amount: personalTrainers });
     (operating.recharges || []).forEach((recharge) => {
@@ -666,6 +711,7 @@
     const warnings = [];
     if (!xeroClub) warnings.push("xero-missing");
     if (labourMissing) warnings.push("labour-missing");
+    if (labourPartial) warnings.push("labour-partial");
     if (xeroClub && relevant.some((week) => !xeroClub.weeks?.[week.weekEnding])) warnings.push("xero-partial");
 
     return finishPeriod({
@@ -684,12 +730,22 @@
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((line) => ({ label: line.name, amount: round2(line.amount) })),
       warnings,
-      labourMissing
+      labourMissing,
+      labourPartial,
+      coverage
     });
   }
 
   function finishPeriod(period) {
-    const labour = labourFromLines(period.lines, period.labourMissing);
+    const coverage = period.coverage;
+    const wagesMissing = (period.lines || []).some((line) => line.section === "labour" && (line.label === "Wages" || line.label === "Superannuation") && line.missing);
+    const labourMissing = wagesMissing || (coverage
+      ? coverage.weeks > 0 && coverage.labour === 0
+      : Boolean(period.labourMissing));
+    const labourPartial = !labourMissing && (coverage
+      ? coverage.labour > 0 && coverage.labour < coverage.weeks
+      : Boolean(period.labourPartial));
+    const labour = labourFromLines(period.lines, labourMissing);
     const expenses = round2(period.lines.reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0));
     const otherIncomeTotal = round2((period.otherIncome || []).reduce((sum, line) => sum + line.amount, 0));
     const netOperatingProfit = round2(period.revenue - expenses);
@@ -697,6 +753,8 @@
       ...period,
       labourBooked: labour.labourBooked,
       labourAdjusted: labour.labourAdjusted,
+      labourMissing,
+      labourPartial,
       labourBookedPct: percentOf(labour.labourBooked, period.revenue),
       labourAdjustedPct: percentOf(labour.labourAdjusted, period.revenue),
       netOperatingProfit,
@@ -744,7 +802,11 @@
       lines,
       otherIncome: income.map((line) => ({ label: line.name, amount: round2(line.amount) })),
       warnings: [...new Set(rows.flatMap((part) => part.warnings || []))],
-      labourMissing: rows.some((part) => part.labourMissing)
+      coverage: {
+        weeks: rows.reduce((sum, part) => sum + (part.coverage?.weeks || 0), 0),
+        pnl: rows.reduce((sum, part) => sum + (part.coverage?.pnl || 0), 0),
+        labour: rows.reduce((sum, part) => sum + (part.coverage?.labour || 0), 0)
+      }
     });
   }
 
@@ -760,13 +822,22 @@
     const heading = (label) => ({ label, amount: null, pct: null, emphasis: "section" });
     const owners = period.lines.filter((line) => line.section === "owner");
     const labour = LABOUR_LABELS.map((label) => period.lines.find((line) => line.section === "labour" && line.label === label)).filter(Boolean);
-    const labourRow = (line) => line.missing
-      ? { label: line.label, amount: null, pct: null, note: "Xero labour not stored yet" }
-      : row(line.label, line.amount);
+    const labourRow = (line) => {
+      if (line.missing) return { label: line.label, amount: null, pct: null, note: "Xero labour not stored yet" };
+      const built = row(line.label, line.amount);
+      return line.partial ? { ...built, partial: true } : built;
+    };
+    const labourPercent = (label, amount, pct) => ({
+      label,
+      amount,
+      pct,
+      partial: Boolean(period.labourPartial),
+      emphasis: "footer"
+    });
     const recharges = period.lines.filter((line) => line.section === "recharge");
     const trainers = period.lines.filter((line) => line.section === "trainers");
     const opex = period.lines.filter((line) => line.section === "opex");
-    const totalExpenses = round2(period.lines.reduce((sum, line) => sum + line.amount, 0));
+    const totalExpenses = round2(period.lines.reduce((sum, line) => sum + (Number.isFinite(line.amount) ? line.amount : 0), 0));
     const rows = [
       heading("Revenue"),
       row("Membership (DD)", period.membership),
@@ -780,8 +851,8 @@
       ...opex.map((line) => row(line.label, line.amount)),
       row("Total operating expenses", totalExpenses, "total"),
       row("Net operating profit", period.netOperatingProfit, "grand"),
-      { label: "Labour % of revenue, as booked", amount: period.labourBooked, pct: period.labourBookedPct, emphasis: "footer" },
-      { label: "Labour % of revenue, recharge-adjusted", amount: period.labourAdjusted, pct: period.labourAdjustedPct, emphasis: "footer" }
+      labourPercent("Labour % of revenue, as booked", period.labourBooked, period.labourBookedPct),
+      labourPercent("Labour % of revenue, recharge-adjusted", period.labourAdjusted, period.labourAdjustedPct)
     ];
     if (period.otherIncome?.length) {
       rows.push(heading("Other income"));
@@ -802,7 +873,10 @@
     addDays,
     isoDate,
     latestCompletedWeek,
+    MAX_PULL_WEEKS,
     weekWindows,
+    coverageSentence,
+    coverageNotes,
     payRunSince,
     parseXeroDate,
     payslipTotals,
