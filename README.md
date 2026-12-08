@@ -119,7 +119,7 @@ Each custom connection uses the client-credentials grant at `https://identity.xe
 1. Create a Xero custom connection in each club’s organisation with the scopes above.
 2. Add the eight `XERO_*` variables in Vercel.
 3. Sign in on the production site as the P&L admin and store owner inputs from “Update cost model”. Google sign-in is limited to the production URL.
-4. Wait for the Thursday Xero cron, or use Pull Xero data (last 8 weeks) on the P&L page while signed in as a P&L admin. That button sends the signed-in token. Opening `/api/pnl-xero` in a browser tab does not. Reading the snapshot is `GET /api/pnl-xero?stored=1`.
+4. Wait for the Thursday Xero cron, or use Pull Xero data on the P&L page while signed in as a P&L admin. Choose 8, 12, 26, or 52 weeks. The choice starts from the page's Weeks filter, and financial year to date or all stored weeks starts at 52. The page pulls in batches of 8 weeks and merges each batch into the stored snapshot. Opening `/api/pnl-xero` in a browser tab does not send the signed-in token. Reading the snapshot is `GET /api/pnl-xero?stored=1`.
 
 The Xero cron is `0 6 * * 4` (Thursday 06:00 UTC), after weekly revenue at `0 4 * * 4` and fitness at `30 4 * * 4`. During Australian daylight saving that is 5:00pm Sydney time.
 

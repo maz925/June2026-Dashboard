@@ -128,7 +128,16 @@
 
     <section id="pnlXeroPull" class="trend-card" hidden>
       <h2>Xero</h2>
-      <button type="button" id="pullXero">Pull Xero data (last 8 weeks)</button>
+      <label class="filter">
+        <span>Weeks to pull</span>
+        <select id="xeroPullWeeks" aria-label="Weeks to pull">
+          <option value="8">8</option>
+          <option value="12">12</option>
+          <option value="26">26</option>
+          <option value="52">52</option>
+        </select>
+      </label>
+      <button type="button" id="pullXero">Pull Xero data</button>
       <p id="pnlXeroStatus" class="note" role="status"></p>
     </section>
 
@@ -185,9 +194,9 @@
   <script src="dd-targets.js?v=2026-11-28-dd"></script>
   <script src="pnl-logic.js?v=2026-12-03-operating"></script>
   <script src="pnl-admin.js?v=2026-12-03-admin"></script>
-  <script src="pnl-operating.js?v=2026-12-08-labour"></script>
+  <script src="pnl-operating.js?v=2026-12-08-coverage"></script>
   <script src="dashboard-logic.js?v=2026-11-28-dd"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="pnl.js?v=2026-12-08-xero-pull"></script>
+  <script src="pnl.js?v=2026-12-08-coverage"></script>
 </body>
 </html>

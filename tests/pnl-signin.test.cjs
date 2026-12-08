@@ -349,6 +349,10 @@ function pageDom() {
   xeroPull.hidden = true;
   const pullXero = add("pullXero", "button");
   pullXero.disabled = false;
+  add("xeroPullWeeks", "select", {
+    value: "8",
+    options: ["8", "12", "26", "52"].map((value) => ({ value }))
+  });
   add("pnlXeroStatus", "p");
   add("pnlAdminForm", "form");
   const ownerForm = add("pnlOwnerForm", "form");
@@ -465,8 +469,8 @@ test("an admin can pull eight weeks of Xero data with the signed-in fetch", asyn
   const fetchImpl = async (url, options = {}) => {
     const href = String(url);
     calls.push({ href, method: options.method || "GET" });
-    if (href.includes("weeks=8")) {
-      await started;
+    if (href.includes("pnl-xero") && href.includes("weeks=") && !href.includes("stored=1")) {
+      if (calls.filter((call) => call.href.includes("weeks=")).length === 1) await started;
       return {
         ok: false,
         status: 207,
@@ -498,12 +502,14 @@ test("an admin can pull eight weeks of Xero data with the signed-in fetch", asyn
   const storedBefore = calls.filter((call) => call.href.includes("stored=1")).length;
   const pending = button.listeners.click[0]();
   await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(document.querySelector("#xeroPullWeeks").value, "12");
   assert.equal(button.disabled, true);
-  assert.match(status.textContent, /Pulling from Xero… this can take up to a minute/);
+  assert.match(status.textContent, /Pulling from Xero… batch 1 of 2/);
   release();
   await pending;
   assert.equal(button.disabled, false);
-  assert.equal(calls.filter((call) => call.href.includes("/api/pnl-xero?weeks=8") && call.method === "POST").length, 1);
+  assert.equal(calls.filter((call) => call.method === "POST" && call.href.includes("weeks=8&skip=0")).length, 1);
+  assert.equal(calls.filter((call) => call.method === "POST" && call.href.includes("weeks=4&skip=8")).length, 1);
   assert.equal(calls.filter((call) => call.href.includes("stored=1")).length, storedBefore + 1);
   assert.match(status.textContent, /Bankstown, 580G/);
   assert.match(status.textContent, /Woolooware: Xero token request failed \(400\)/);

@@ -563,6 +563,80 @@ test("wages and super stay unmarked until a pay run covers the selected weeks", 
   assert.equal(total.labourBookedPct, null);
 });
 
+test("a 26 week range with eight stored Xero weeks shows partial labour and the coverage note", () => {
+  const validated = operating.validateOperating({});
+  const end = "2026-06-28";
+  const weeks = Array.from({ length: 26 }, (_, index) => week(operating.addDays(end, index * -7), { dd: 2, pos: 0 }));
+  const covered = weeks.slice(0, 8);
+  const xeroWeeks = Object.fromEntries(covered.map((item) => [item.weekEnding, {
+    workersComp: 0,
+    personalTrainers: 0,
+    otherOpex: [],
+    otherIncome: []
+  }]));
+  const period = operating.buildClubPeriod({
+    club: "Bankstown",
+    operating: validated.operating,
+    weeks,
+    xeroClub: {
+      payRuns: [{
+        payRunId: "run-1",
+        status: "POSTED",
+        startDate: covered[7].dateFrom,
+        endDate: covered[0].dateTo,
+        wages: 56,
+        super: 0
+      }],
+      weeks: xeroWeeks
+    },
+    view: "weekly"
+  });
+  assert.equal(period.coverage.weeks, 26);
+  assert.equal(period.coverage.pnl, 8);
+  assert.equal(period.coverage.labour, 8);
+  assert.equal(period.labourPartial, true);
+  assert.equal(period.labourMissing, false);
+  assert.equal(operating.coverageSentence(period.coverage), "Xero P&L covers 8 of 26 selected weeks; Xero labour covers 8 of 26 weeks");
+  const table = operating.statementRows(period);
+  assert.equal(table.find((line) => line.label === "Wages").partial, true);
+  assert.equal(table.find((line) => line.label === "Superannuation").partial, true);
+  assert.equal(table.find((line) => line.label === "Labour % of revenue, as booked").partial, true);
+  assert.notEqual(table.find((line) => line.label === "Wages").note, "Xero labour not stored yet");
+  assert.equal(period.weekCount, 26);
+  assert.equal(period.membership, 52);
+});
+
+test("the Xero pull window is capped at 52 weeks and a later batch starts further back", () => {
+  const now = new Date("2026-12-03T06:00:00.000Z");
+  assert.equal(operating.MAX_PULL_WEEKS, 52);
+  assert.equal(operating.weekWindows(now, 26).length, 26);
+  assert.equal(operating.weekWindows(now, 80).length, 52);
+  const first = operating.weekWindows(now, 1, 0);
+  const skipped = operating.weekWindows(now, 1, 8);
+  assert.equal(skipped[0].weekEnding, operating.addDays(first[0].weekEnding, -56));
+});
+
+test("merging a later Xero pull keeps older stored weeks and pay runs", () => {
+  const merged = operating.mergeXeroStore({
+    clubs: {
+      Bankstown: {
+        payRuns: [{ payRunId: "old", status: "POSTED", startDate: "2026-01-05", endDate: "2026-01-11", wages: 1, super: 0 }],
+        weeks: { "2026-01-04": { workersComp: 1, otherOpex: [], otherIncome: [] } }
+      }
+    }
+  }, {
+    clubs: {
+      Bankstown: {
+        payRuns: [],
+        weeks: { "2026-01-11": { workersComp: 2, otherOpex: [], otherIncome: [] } }
+      }
+    }
+  });
+  assert.equal(merged.clubs.Bankstown.weeks["2026-01-04"].workersComp, 1);
+  assert.equal(merged.clubs.Bankstown.weeks["2026-01-11"].workersComp, 2);
+  assert.equal(merged.clubs.Bankstown.payRuns[0].payRunId, "old");
+});
+
 test("Xero dates and the Thursday pull window use the latest completed Mon-Sun week", () => {
   assert.equal(operating.parseXeroDate(`/Date(${Date.UTC(2026, 0, 11)}+0000)/`), "2026-01-11");
   const week = operating.latestCompletedWeek(new Date("2026-12-03T06:00:00.000Z"));

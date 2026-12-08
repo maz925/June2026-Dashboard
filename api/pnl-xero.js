@@ -44,7 +44,7 @@ async function handlePnlXero(request, response, deps = {}) {
     }
 
     if (!(await allowWrite(request, response))) return;
-    const windows = operating.weekWindows(deps.now || new Date(), url.searchParams.get("weeks"));
+    const windows = operating.weekWindows(deps.now || new Date(), url.searchParams.get("weeks"), url.searchParams.get("skip"));
     const since = operating.payRunSince(windows);
     const clubs = {};
     const failures = [];

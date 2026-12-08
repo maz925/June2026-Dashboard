@@ -68,31 +68,68 @@ function setupAdmin() {
   document.querySelector("#pnlOwnerForm").addEventListener("change", syncAmountCaption);
   document.querySelector("#pnlXeroPull").hidden = false;
   document.querySelector("#pullXero").addEventListener("click", pullXeroData);
+  syncPullWeeks();
   renderOwnerForm();
+}
+
+function defaultPullWeeks() {
+  const period = selectedPeriod();
+  if (period === "12") return 12;
+  if (period === "26") return 26;
+  if (period === "fytd" || period === "all") return 52;
+  return 8;
+}
+
+function syncPullWeeks() {
+  const select = document.querySelector("#xeroPullWeeks");
+  if (!select) return;
+  select.value = String(defaultPullWeeks());
+}
+
+function selectedPullWeeks() {
+  const chosen = Number(document.querySelector("#xeroPullWeeks")?.value);
+  return [8, 12, 26, 52].includes(chosen) ? chosen : defaultPullWeeks();
 }
 
 async function pullXeroData() {
   const button = document.querySelector("#pullXero");
   const status = document.querySelector("#pnlXeroStatus");
+  const select = document.querySelector("#xeroPullWeeks");
   button.disabled = true;
-  status.textContent = "Pulling from Xero… this can take up to a minute";
+  if (select) select.disabled = true;
+  const total = selectedPullWeeks();
+  const batchSize = 8;
+  const batches = Math.ceil(total / batchSize);
+  const failures = [];
+  let clubs = [];
+  let updated = "";
   try {
-    const response = await (window.DashboardUI?.fetch || fetch)("/api/pnl-xero?weeks=8", {
-      method: "POST",
-      headers: { Accept: "application/json" }
-    });
-    const payload = await response.json().catch(() => ({}));
-    const completed = response.ok || response.status === 207;
-    status.textContent = completed
-      ? xeroPullResult(payload)
-      : (payload.error || "Xero data could not be pulled.");
-    if (!completed) return;
+    for (let index = 0; index < batches; index += 1) {
+      const count = Math.min(batchSize, total - index * batchSize);
+      const skip = index * batchSize;
+      status.textContent = `Pulling from Xero… batch ${index + 1} of ${batches}`;
+      const response = await (window.DashboardUI?.fetch || fetch)(`/api/pnl-xero?weeks=${count}&skip=${skip}`, {
+        method: "POST",
+        headers: { Accept: "application/json" }
+      });
+      const payload = await response.json().catch(() => ({}));
+      const completed = response.ok || response.status === 207;
+      if (!completed) {
+        status.textContent = payload.error || "Xero data could not be pulled.";
+        return;
+      }
+      if (Array.isArray(payload.clubs) && payload.clubs.length) clubs = payload.clubs;
+      if (payload.updated) updated = payload.updated;
+      (payload.failures || []).forEach((failure) => failures.push(failure));
+    }
+    status.textContent = xeroPullResult({ clubs, updated, failures });
     await loadStoredXero();
     render();
   } catch (error) {
     status.textContent = "Xero data could not be pulled.";
   } finally {
     button.disabled = false;
+    if (select) select.disabled = false;
   }
 }
 
@@ -602,8 +639,7 @@ function statementHtml(rows) {
 
 function statementRow(row) {
   if (row.emphasis === "section") return `<tr class="section"><th scope="colgroup" colspan="3">${escapeHtml(row.label)}</th></tr>`;
-  const amount = row.note ? escapeHtml(row.note) : statementMoney(row.amount);
-  return `<tr class="${escapeHtml(row.emphasis)}"><th scope="row">${escapeHtml(row.label)}</th><td class="num">${amount}</td><td class="num">${statementPercent(row.pct)}</td></tr>`;
+  return `<tr class="${escapeHtml(row.emphasis)}"><th scope="row">${escapeHtml(row.label)}</th><td class="num">${statementAmount(row)}</td><td class="num">${statementPercent(row.pct, row.partial)}</td></tr>`;
 }
 
 function statementMoney(value) {
@@ -612,10 +648,17 @@ function statementMoney(value) {
   return value < 0 ? `(${formatted})` : formatted;
 }
 
-function statementPercent(value) {
+function statementAmount(row) {
+  if (row.note && (row.amount == null || !Number.isFinite(Number(row.amount)))) return escapeHtml(row.note);
+  const formatted = statementMoney(row.amount);
+  return row.partial ? `${formatted} partial` : formatted;
+}
+
+function statementPercent(value, partial) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
   const formatted = `${Math.abs(value).toLocaleString("en-AU", { maximumFractionDigits: 1 })}%`;
-  return value < 0 ? `(${formatted})` : formatted;
+  const text = value < 0 ? `(${formatted})` : formatted;
+  return partial ? `${text} partial` : text;
 }
 
 function statementCsv(rows) {
@@ -737,7 +780,7 @@ function renderOperating() {
     ? statementHtml(rows)
     : `<p class="trend-empty">No weeks in this period.</p>`;
   state.operatingRows = rows;
-  document.querySelector("#operatingNote").textContent = operatingNote(period);
+  document.querySelector("#operatingNote").textContent = operatingNote(period, built);
   document.querySelector("#operatingSummary").innerHTML = operatingCards(period);
   const chartSeries = view === "monthly" ? monthlySeries(series, month) : series.map((item) => ({
     club: item.club,
@@ -761,10 +804,13 @@ function operatingCaption(period, clubs, view) {
   return `${selectionLabel(clubs)} · ${view === "monthly" ? "Monthly" : "Weekly"}${month ? ` · ${month}` : ""} · ${periodLabelFor(selectedPeriod())}. ${basis}`;
 }
 
-function operatingNote(period) {
+function operatingNote(period, clubPeriods) {
   const warnings = new Set(period?.warnings || []);
   const parts = ["Amounts are AUD ex GST. Consulting percent uses Hapana revenue only. Xero other income is below net operating profit. Labour is Xero wages and super, allocated by day, plus workers compensation."];
+  const coverage = operatingApi()?.coverageNotes?.(clubPeriods || [period]) || [];
+  if (coverage.length) parts.push(coverage.join(" "));
   if (warnings.has("xero-missing") || warnings.has("labour-missing")) parts.push("Xero labour has not been stored yet.");
+  if (warnings.has("labour-partial")) parts.push("Xero labour covers only part of this range, so the labour percentages are partial.");
   if (warnings.has("xero-partial")) parts.push("The Xero P&L is missing for some weeks in this range.");
   const failed = [...new Set((state.xero?.failures || []).map((failure) => failure.club).filter(Boolean))];
   if (failed.length) parts.push(`The last Xero pull reported a problem for ${failed.join(", ")}.`);
@@ -773,12 +819,12 @@ function operatingNote(period) {
 
 function operatingCards(period) {
   if (!period) return `<p class="trend-empty">No weeks in this period.</p>`;
-  const pct = (value) => value == null ? "—" : `${value.toLocaleString("en-AU", { maximumFractionDigits: 1 })}%`;
+  const pct = (value, partial) => value == null ? "—" : `${value.toLocaleString("en-AU", { maximumFractionDigits: 1 })}%${partial ? " partial" : ""}`;
   return [
     card("Revenue", money.format(period.revenue)),
     card("Net operating profit", money.format(period.netOperatingProfit)),
-    card("Labour % as booked", pct(period.labourBookedPct)),
-    card("Labour % recharge-adjusted", pct(period.labourAdjustedPct))
+    card("Labour % as booked", pct(period.labourBookedPct, period.labourPartial)),
+    card("Labour % recharge-adjusted", pct(period.labourAdjustedPct, period.labourPartial))
   ].join("");
 }
 
@@ -1146,6 +1192,7 @@ clubFilter.addEventListener("change", () => {
 });
 weekRange.addEventListener("change", () => {
   localStorage.setItem(WEEK_STORAGE_KEY, selectedPeriod());
+  syncPullWeeks();
   render();
 });
 document.querySelector("#pnlView").addEventListener("change", () => {
