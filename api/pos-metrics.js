@@ -1,6 +1,7 @@
 const { get, put } = require("@vercel/blob");
 const { downloadCoreReportCsv } = require("./core-report.js");
 const { authoriseRead, authoriseMutation } = require("./access");
+const { reportWindow: revenueReportWindow } = require("./weekly-revenue.js");
 
 const POS_VERSION = "pos-dashboard-period-v2-2026-06-10";
 const STORAGE_PATH = "pos-metrics.json";
@@ -13,7 +14,7 @@ const LOCATIONS = [
   { club: "Woolooware", location: "UFC GYM Woolooware" }
 ];
 
-module.exports = async function handler(request, response) {
+async function handlePosMetrics(request, response, deps = {}) {
   response.setHeader("Access-Control-Allow-Origin", "*");
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
@@ -28,32 +29,37 @@ module.exports = async function handler(request, response) {
     return;
   }
 
+  const read = deps.get || get;
+  const write = deps.put || put;
+  const download = deps.downloadCoreReportCsv || downloadCoreReportCsv;
+  const allowRead = deps.authoriseRead || authoriseRead;
+  const allowWrite = deps.authoriseMutation || authoriseMutation;
+  const now = deps.now instanceof Date ? deps.now : new Date();
+
   try {
-    const url = new URL(request.url, `https://${request.headers.host || "localhost"}`);
+    const url = new URL(request.url || "/api/pos-metrics", `https://${request.headers?.host || "localhost"}`);
     if (url.searchParams.get("stored") === "1") {
-      if (!(await authoriseRead(request, response))) return;
-      response.status(200).json(await loadStoredPosMetrics());
+      if (!(await allowRead(request, response))) return;
+      response.status(200).json(await loadStoredPosMetrics(read));
       return;
     }
 
-    if (!(await authoriseMutation(request, response))) return;
+    if (!(await allowWrite(request, response))) return;
 
-    const window = reportWindow(url.searchParams);
-    const existing = await loadStoredPosMetrics();
+    const window = reportWindow(url.searchParams, now);
+    const existing = await loadStoredPosMetrics(read);
     const targetLocations = locationsForRequest(url.searchParams);
-    const clubs = existing.clubs.filter((row) =>
-      !targetLocations.some((location) => location.club === row.club)
-    );
+    const refreshed = [];
     const failures = [];
 
     for (const { club, location } of targetLocations) {
       try {
-        const csv = await downloadCoreReportCsv({
+        const csv = await download({
           locationName: location,
           dateFrom: window.dateFrom,
           dateTo: window.dateTo
         });
-        clubs.push(summarisePosCsv(csv, {
+        refreshed.push(summarisePosCsv(csv, {
           club,
           dateFrom: window.dateFrom,
           dateTo: window.dateTo,
@@ -64,16 +70,19 @@ module.exports = async function handler(request, response) {
       }
     }
 
-    if (!clubs.length) {
+    if (!refreshed.length) {
       throw new Error(`No POS rows were calculated. Failures: ${JSON.stringify(failures)}`);
     }
 
+    const refreshedClubs = new Set(refreshed.map((row) => row.club));
+    const clubs = (existing.clubs || []).filter((row) => !refreshedClubs.has(row.club)).concat(refreshed);
     const payload = buildPayload({
       clubs: sortClubs(clubs),
-      failures
+      failures,
+      now
     });
 
-    const blob = await put(STORAGE_PATH, JSON.stringify(payload, null, 2), {
+    const blob = await write(STORAGE_PATH, JSON.stringify(payload, null, 2), {
       access: "private",
       allowOverwrite: true,
       contentType: "application/json"
@@ -87,29 +96,17 @@ module.exports = async function handler(request, response) {
   } catch (error) {
     response.status(500).json({ error: error.message });
   }
-};
-
-function assertCronAccess(request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return;
-
-  const url = new URL(request.url, `https://${request.headers.host || "localhost"}`);
-  const auth = request.headers.authorization || request.headers.Authorization || "";
-  const querySecret = url.searchParams.get("secret");
-
-  if (auth === `Bearer ${secret}` || querySecret === secret) return;
-  throw new Error("Not authorised to run POS update");
 }
 
-async function loadStoredPosMetrics() {
-  const result = await get(STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
-  if (!result || result.statusCode !== 200 || !result.stream) {
-    return buildPayload({ clubs: [], failures: [] });
-  }
+async function loadStoredPosMetrics(read = get) {
+  const result = await read(STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
+  if (!result || result.statusCode !== 200) return buildPayload({ clubs: [], failures: [] });
+  if (Object.prototype.hasOwnProperty.call(result, "json") && !result.stream) return result.json;
+  if (!result.stream) return buildPayload({ clubs: [], failures: [] });
   return new Response(result.stream).json();
 }
 
-function buildPayload({ clubs, failures = [], dateFrom = "", dateTo = "" }) {
+function buildPayload({ clubs, failures = [], dateFrom = "", dateTo = "", now = new Date() }) {
   const period = sharedPeriod(clubs, dateFrom, dateTo);
   const totals = clubs.reduce((sum, row) => ({
     totalSales: round2(sum.totalSales + (row.totalSales || 0)),
@@ -123,7 +120,7 @@ function buildPayload({ clubs, failures = [], dateFrom = "", dateTo = "" }) {
   return {
     version: POS_VERSION,
     source: "Hapana Core Net Revenue Detail",
-    updated: new Date().toISOString(),
+    updated: now.toISOString(),
     dateFrom: period.dateFrom,
     dateTo: period.dateTo,
     periodMode: period.periodMode,
@@ -311,24 +308,45 @@ function locationsForRequest(params) {
   );
 }
 
-function reportWindow(params) {
+function reportWindow(params, now = new Date()) {
   const explicitFrom = params.get("date_from");
   const explicitTo = params.get("date_to");
   if (explicitFrom && explicitTo) {
-    const rolling = rollingTwelveWeekWindow();
-    const isRolling = explicitFrom === rolling.dateFrom && explicitTo === rolling.dateTo;
+    const rolling = rollingTwelveWeekWindow(now);
+    if (explicitFrom === rolling.dateFrom && explicitTo === rolling.dateTo) {
+      return {
+        dateFrom: explicitFrom,
+        dateTo: explicitTo,
+        periodMode: "rolling12Weeks"
+      };
+    }
+    const week = revenueReportWindow(new URLSearchParams(), now);
+    if (explicitFrom === week.dateFrom && explicitTo === week.dateTo) {
+      return {
+        dateFrom: explicitFrom,
+        dateTo: explicitTo,
+        periodMode: "week",
+        weekEnding: week.weekEnding
+      };
+    }
     return {
       dateFrom: explicitFrom,
       dateTo: explicitTo,
-      periodMode: isRolling ? "rolling12Weeks" : "custom"
+      periodMode: "custom"
     };
   }
 
-  return rollingTwelveWeekWindow();
+  const week = revenueReportWindow(params, now);
+  return {
+    dateFrom: week.dateFrom,
+    dateTo: week.dateTo,
+    periodMode: "week",
+    weekEnding: week.weekEnding
+  };
 }
 
-function rollingTwelveWeekWindow() {
-  const today = sydneyCalendarDate();
+function rollingTwelveWeekWindow(now = new Date()) {
+  const today = sydneyCalendarDate(now);
   const day = today.getUTCDay();
   const daysSinceThursday = (day - 4 + 7) % 7;
   const latestClosedThursday = addDays(today, -daysSinceThursday);
@@ -405,3 +423,9 @@ function addDays(date, days) {
 function round2(value) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
+
+module.exports = handlePosMetrics;
+module.exports.handlePosMetrics = handlePosMetrics;
+module.exports.reportWindow = reportWindow;
+module.exports.rollingTwelveWeekWindow = rollingTwelveWeekWindow;
+module.exports.STORAGE_PATH = STORAGE_PATH;

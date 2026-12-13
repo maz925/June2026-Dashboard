@@ -137,6 +137,12 @@
     return notes;
   }
 
+  function posPeriodLabel(mode) {
+    if (mode === "custom") return "Custom period";
+    if (mode === "week") return "Week";
+    return "Rolling 12 weeks";
+  }
+
   function orderClubs(names) {
     return [...names].sort((a, b) => {
       const ai = a === "All Clubs" ? -1 : CLUB_ORDER.indexOf(a);
@@ -164,6 +170,7 @@
     CLUB_LOCATIONS,
     assessPerformance,
     presentPeriods,
+    posPeriodLabel,
     productDisplay,
     suspiciousWeeks,
     orderClubs,

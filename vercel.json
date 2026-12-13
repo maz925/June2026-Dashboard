@@ -18,6 +18,10 @@
       "schedule": "30 4 * * 4"
     },
     {
+      "path": "/api/pos-metrics",
+      "schedule": "0 5 * * 4"
+    },
+    {
       "path": "/api/pnl-xero",
       "schedule": "0 6 * * 4"
     }

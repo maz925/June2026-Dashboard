@@ -121,6 +121,6 @@ Each custom connection uses the client-credentials grant at `https://identity.xe
 3. Sign in on the production site as the P&L admin and store owner inputs from “Update cost model”. Google sign-in is limited to the production URL.
 4. Wait for the Thursday Xero cron, or use Pull Xero data on the P&L page while signed in as a P&L admin. Choose 8, 12, 26, or 52 weeks. The choice starts from the page's Weeks filter, and financial year to date or all stored weeks starts at 52. The page pulls in batches of 8 weeks and merges each batch into the stored snapshot. Opening `/api/pnl-xero` in a browser tab does not send the signed-in token. Reading the snapshot is `GET /api/pnl-xero?stored=1`.
 
-The Xero cron is `0 6 * * 4` (Thursday 06:00 UTC), after weekly revenue at `0 4 * * 4` and fitness at `30 4 * * 4`. During Australian daylight saving that is 5:00pm Sydney time.
+The Thursday pulls, in UTC, are weekly revenue at `0 4 * * 4`, fitness at `30 4 * * 4`, POS at `0 5 * * 4`, and Xero at `0 6 * * 4`. During Australian daylight saving that is 3:00pm, 3:30pm, 4:00pm, and 5:00pm Sydney time. Outside daylight saving each run is an hour earlier. POS stores the same Monday to Sunday week as weekly revenue. Update POS on the page still reloads the dates on the form.
 
 New and existing P&L routes use the same Google allow-list as the rest of the dashboard. Storing the cost model, including owner inputs, stays limited to maz.hagemrad@ufcgym.com.au and maz@pp5holdings.com.au. The Xero pull stays available to the cron and to any signed-in allow-listed user.

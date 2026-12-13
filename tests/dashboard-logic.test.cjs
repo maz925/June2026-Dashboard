@@ -15,6 +15,13 @@ test("period labels drop duplicate ranges and do not call a month a week", () =>
   assert.equal(periods[2].label, "21 Sep to 4 Oct 2026");
 });
 
+test("POS period labels distinguish a reporting week from a rolling range", () => {
+  assert.equal(logic.posPeriodLabel("week"), "Week");
+  assert.equal(logic.posPeriodLabel("custom"), "Custom period");
+  assert.equal(logic.posPeriodLabel("rolling12Weeks"), "Rolling 12 weeks");
+  assert.equal(logic.posPeriodLabel(undefined), "Rolling 12 weeks");
+});
+
 test("joined POS names are marked and a single fee name is left intact", () => {
   const joined = logic.productDisplay("Casual Adult 18+ Years (Casual Adult 18+ Years) Protein Shakes - Ultimate (Heel Hook)");
   assert.equal(joined.joined, true);
