@@ -159,7 +159,7 @@ function renderPeriod() {
   if (period.periodMode === "mixed") {
     setText("#posPeriod", "Mixed club periods");
   } else if (period.dateFrom && period.dateTo) {
-    const label = period.periodMode === "custom" ? "Custom period" : "Rolling 12 weeks";
+    const label = window.DashboardLogic.posPeriodLabel(period.periodMode);
     setText("#posPeriod", `${label}: ${formatDate(parseHapanaDate(period.dateFrom))} to ${formatDate(parseHapanaDate(period.dateTo))}`);
   } else {
     setText("#posPeriod", "Rolling 12 weeks: use Update POS to load the first period");
