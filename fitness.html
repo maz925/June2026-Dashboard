@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM Fitness Dashboard</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-11-28-visual">
+  <link rel="stylesheet" href="styles.css?v=2026-12-17-pt-rent">
 </head>
 <body class="fitness-theme dashboard-pending">
   <header class="topbar">
@@ -189,6 +189,19 @@
           <tbody id="rentCostsBody"></tbody>
         </table>
       </div>
+      <form id="ptRentActualsForm" class="target-editor pt-rent-form">
+        <div class="section-heading">
+          <div>
+            <h3>Enter PT rent actuals</h3>
+            <p id="ptRentActualsNote">Enter current active PTs and PT rent collected for the selected period. Blank fields are left unchanged.</p>
+          </div>
+        </div>
+        <div id="ptRentActualsGrid"></div>
+        <div class="target-editor-actions">
+          <button class="download-button" type="submit">Save PT Rent Actuals</button>
+          <p class="form-status" id="ptRentActualsStatus" role="status"></p>
+        </div>
+      </form>
     </section>
 
     <section class="view" id="recruitmentView">
@@ -290,6 +303,7 @@
   <script src="auth.js?v=2026-11-28-allowlist"></script>
   <script src="dashboard-logic.js?v=2026-11-27-review"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="fitness.js?v=2026-11-27-review"></script>
+  <script src="fitness-manual-actuals-logic.js?v=2026-12-17-pt-rent"></script>
+  <script src="fitness.js?v=2026-12-17-pt-rent"></script>
 </body>
 </html>

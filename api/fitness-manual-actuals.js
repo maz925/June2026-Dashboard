@@ -1,11 +1,20 @@
 const { get, put } = require("@vercel/blob");
 const { authoriseRead, authoriseMutation } = require("./access");
+const {
+  CLUBS,
+  fieldsFromBody,
+  mergeManualRecord
+} = require("../fitness-manual-actuals-logic");
 
-const VERSION = "fitness-manual-actuals-v1-2026-10-23";
+const VERSION = "fitness-manual-actuals-v2-2026-12-17";
 const STORAGE_PATH = "fitness-manual-actuals.json";
-const CLUBS = ["Bankstown", "Wetherill Park", "580G", "Woolooware"];
 
-module.exports = async function handler(request, response) {
+async function handler(request, response, deps = {}) {
+  const blobGet = deps.get || get;
+  const blobPut = deps.put || put;
+  const allowRead = deps.authoriseRead || authoriseRead;
+  const allowWrite = deps.authoriseMutation || authoriseMutation;
+
   response.setHeader("Access-Control-Allow-Origin", "*");
   response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
@@ -20,40 +29,41 @@ module.exports = async function handler(request, response) {
   }
 
   try {
-    const existing = await loadStoredActuals();
     if (request.method === "GET") {
-      if (!(await authoriseRead(request, response))) return;
-      response.status(200).json(existing);
+      if (!(await allowRead(request, response))) return;
+      response.status(200).json(await loadStoredActuals(blobGet));
       return;
     }
 
-    if (!(await authoriseMutation(request, response))) return;
+    if (!(await allowWrite(request, response))) return;
     const body = await readJsonBody(request);
     const club = CLUBS.find((name) => name === body.club);
     const period = String(body.period || "").trim();
-    const value = Number(body.coachInvoicesPaid);
-    if (!club) throw new Error("Choose a valid club before saving coach invoices");
-    if (!period) throw new Error("Choose a reporting period before saving coach invoices");
-    if (!Number.isFinite(value) || value < 0) throw new Error("Coach invoices paid must be zero or greater");
+    if (!club) throw new Error("Choose a valid club before saving");
+    if (!period) throw new Error("Choose a reporting period before saving");
+    const fields = fieldsFromBody(body);
 
+    const existing = await loadStoredActuals(blobGet);
     const key = `${period}::${club}`;
+    const prior = existing.records?.[key];
+    const updated = new Date().toISOString();
     const payload = {
       version: VERSION,
-      updated: new Date().toISOString(),
+      updated,
       records: {
         ...(existing.records || {}),
-        [key]: {
+        [key]: mergeManualRecord(prior, {
           period,
-          periodLabel: String(body.periodLabel || period),
-          periodRange: String(body.periodRange || ""),
+          periodLabel: body.periodLabel ? String(body.periodLabel) : "",
+          periodRange: body.periodRange == null ? "" : String(body.periodRange),
           club,
-          coachInvoicesPaid: round2(value),
-          updated: new Date().toISOString()
-        }
+          fields,
+          updated
+        })
       }
     };
 
-    await put(STORAGE_PATH, JSON.stringify(payload, null, 2), {
+    await blobPut(STORAGE_PATH, JSON.stringify(payload, null, 2), {
       access: "private",
       allowOverwrite: true,
       contentType: "application/json"
@@ -62,14 +72,19 @@ module.exports = async function handler(request, response) {
   } catch (error) {
     response.status(500).json({ error: errorText(error) });
   }
-};
+}
 
-async function loadStoredActuals() {
-  const result = await get(STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
+async function loadStoredActuals(blobGet) {
+  const result = await blobGet(STORAGE_PATH, { access: "private", useCache: false }).catch(() => null);
   if (!result || result.statusCode !== 200 || !result.stream) {
     return { version: VERSION, updated: null, records: {} };
   }
-  return new Response(result.stream).json();
+  const payload = await new Response(result.stream).json();
+  return {
+    version: payload.version || VERSION,
+    updated: payload.updated || null,
+    records: payload.records || {}
+  };
 }
 
 function assertWriteAccess(request) {
@@ -88,12 +103,13 @@ async function readJsonBody(request) {
   return text ? JSON.parse(text) : {};
 }
 
-function round2(value) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
 function errorText(error) {
   if (!error) return "Unknown error";
   if (typeof error === "string") return error;
   return error.message || String(error);
 }
+
+module.exports = handler;
+module.exports.handler = handler;
+module.exports.VERSION = VERSION;
+module.exports.STORAGE_PATH = STORAGE_PATH;
