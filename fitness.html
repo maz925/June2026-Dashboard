@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UFC GYM Fitness Dashboard</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=2026-12-17-pt-rent">
+  <link rel="stylesheet" href="styles.css?v=2026-12-17-coach-costs">
 </head>
 <body class="fitness-theme dashboard-pending">
   <header class="topbar">
@@ -202,6 +202,23 @@
           <p class="form-status" id="ptRentActualsStatus" role="status"></p>
         </div>
       </form>
+      <form id="coachCostsForm" class="target-editor pt-rent-form coach-costs-form">
+        <div class="section-heading">
+          <div>
+            <h3>Weekly coach costs</h3>
+            <p id="coachCostsNote">Enter conditioning, skills, and coach invoices for one Monday to Sunday week. Blank fields are left unchanged.</p>
+          </div>
+        </div>
+        <label class="filter">
+          <span>Week starting Monday</span>
+          <input id="coachCostWeek" type="date" required>
+        </label>
+        <div id="coachCostsGrid"></div>
+        <div class="target-editor-actions">
+          <button class="download-button" type="submit">Save Weekly Coach Costs</button>
+          <p class="form-status" id="coachCostsStatus" role="status"></p>
+        </div>
+      </form>
     </section>
 
     <section class="view" id="recruitmentView">
@@ -303,7 +320,7 @@
   <script src="auth.js?v=2026-11-28-allowlist"></script>
   <script src="dashboard-logic.js?v=2026-11-27-review"></script>
   <script src="dashboard-ui.js?v=2026-11-27-review"></script>
-  <script src="fitness-manual-actuals-logic.js?v=2026-12-17-pt-rent"></script>
-  <script src="fitness.js?v=2026-12-17-pt-rent"></script>
+  <script src="fitness-manual-actuals-logic.js?v=2026-12-17-coach-costs"></script>
+  <script src="fitness.js?v=2026-12-17-coach-costs"></script>
 </body>
 </html>

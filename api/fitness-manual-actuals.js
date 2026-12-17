@@ -2,11 +2,13 @@ const { get, put } = require("@vercel/blob");
 const { authoriseRead, authoriseMutation } = require("./access");
 const {
   CLUBS,
+  describeWeek,
   fieldsFromBody,
-  mergeManualRecord
+  mergeManualRecord,
+  normaliseWeekStart
 } = require("../fitness-manual-actuals-logic");
 
-const VERSION = "fitness-manual-actuals-v2-2026-12-17";
+const VERSION = "fitness-manual-actuals-v3-2026-12-17";
 const STORAGE_PATH = "fitness-manual-actuals.json";
 
 async function handler(request, response, deps = {}) {
@@ -38,7 +40,9 @@ async function handler(request, response, deps = {}) {
     if (!(await allowWrite(request, response))) return;
     const body = await readJsonBody(request);
     const club = CLUBS.find((name) => name === body.club);
-    const period = String(body.period || "").trim();
+    const weekInput = body.weekStart == null ? "" : String(body.weekStart).trim();
+    const week = weekInput ? describeWeek(normaliseWeekStart(weekInput)) : null;
+    const period = week ? week.period : String(body.period || "").trim();
     if (!club) throw new Error("Choose a valid club before saving");
     if (!period) throw new Error("Choose a reporting period before saving");
     const fields = fieldsFromBody(body);
@@ -54,9 +58,11 @@ async function handler(request, response, deps = {}) {
         ...(existing.records || {}),
         [key]: mergeManualRecord(prior, {
           period,
-          periodLabel: body.periodLabel ? String(body.periodLabel) : "",
-          periodRange: body.periodRange == null ? "" : String(body.periodRange),
+          periodLabel: body.periodLabel ? String(body.periodLabel) : (week?.label || ""),
+          periodRange: body.periodRange ? String(body.periodRange) : (week?.range || ""),
           club,
+          weekStart: week?.weekStart || "",
+          weekEnding: week?.weekEnding || "",
           fields,
           updated
         })

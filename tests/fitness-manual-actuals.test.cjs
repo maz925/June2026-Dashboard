@@ -94,7 +94,7 @@ test("a blank manual field is omitted and a negative value is rejected", () => {
   const fields = logic.fieldsFromBody({ activePts: "", ptRentCollected: 3, coachInvoicesPaid: null });
   assert.deepEqual(fields, { ptRentCollected: 3 });
   assert.throws(() => logic.fieldsFromBody({ activePts: -1 }), /Current active PTs must be zero or greater/);
-  assert.throws(() => logic.fieldsFromBody({}), /Enter active PTs, PT rent collected, or coach invoices/);
+  assert.throws(() => logic.fieldsFromBody({}), /class costs before saving/);
 });
 
 test("saved manual actuals are applied per club and missing figures stay distinguishable from No data", () => {
@@ -102,7 +102,7 @@ test("saved manual actuals are applied per club and missing figures stay disting
     {
       period: "2099-01",
       club: "Bankstown",
-      actuals: { activePts: 0, ptRentCollected: 0, paidClassCosts: 4, conditioningClassCosts: 1 }
+      actuals: { activePts: 0, ptRentCollected: 0, paidClassCosts: 4, conditioningClassCosts: 1, totalCheckins: 9 }
     },
     {
       period: "2099-01",
@@ -117,7 +117,8 @@ test("saved manual actuals are applied per club and missing figures stay disting
   assert.equal(applied[0].actuals.activePts, 3);
   assert.equal(applied[0].actuals.ptRentCollected, 10);
   assert.equal(applied[0].actuals.paidClassCosts, 7);
-  assert.equal(applied[0].actuals.conditioningClassCosts, 1);
+  assert.equal(applied[0].actuals.conditioningClassCosts, null);
+  assert.equal(applied[0].actuals.totalCheckins, 9);
   assert.equal(rows[0].actuals.activePts, 0);
   assert.equal(rows[0].actuals.paidClassCosts, 4);
 
@@ -139,9 +140,67 @@ test("saved manual actuals are applied per club and missing figures stay disting
   });
   assert.equal(rentOnly[1].actuals.activePts, 1);
   assert.equal(rentOnly[1].actuals.ptRentCollected, 2);
-  assert.equal(rentOnly[1].actuals.paidClassCosts, 0);
-  assert.equal(rentOnly[0].actuals.paidClassCosts, 0);
+  assert.equal(rentOnly[1].actuals.paidClassCosts, null);
+  assert.equal(rentOnly[0].actuals.paidClassCosts, null);
   assert.equal(rentOnly[0].actuals.activePts, 0);
+});
+
+test("weekly coach costs sum into a longer period and an exact week stays on that week", () => {
+  const records = {
+    "2099-01::Bankstown": { period: "2099-01", club: "Bankstown", activePts: 3, ptRentCollected: 8, coachInvoicesPaid: 9 },
+    "week:2099-01-05::Bankstown": { period: "week:2099-01-05", weekStart: "2099-01-05", club: "Bankstown", conditioningClassCosts: 4, skillsClassCosts: 2 },
+    "week:2099-01-12::Bankstown": { period: "week:2099-01-12", weekStart: "2099-01-12", club: "Bankstown", conditioningClassCosts: 6, skillsClassCosts: 1, coachInvoicesPaid: 3 },
+    "week:2099-02-02::Bankstown": { period: "week:2099-02-02", weekStart: "2099-02-02", club: "Bankstown", conditioningClassCosts: 50 }
+  };
+  const month = logic.coachCostsForRow({
+    period: "2099-01",
+    club: "Bankstown",
+    dateFrom: "01/01/2099",
+    dateTo: "31/01/2099"
+  }, records);
+  assert.equal(month.conditioningClassCosts, 10);
+  assert.equal(month.skillsClassCosts, 3);
+  assert.equal(month.paidClassCosts, 3);
+
+  const monthWithoutWeeklyInvoices = logic.coachCostsForRow({
+    period: "2099-01",
+    club: "Bankstown"
+  }, {
+    "2099-01::Bankstown": records["2099-01::Bankstown"],
+    "week:2099-01-05::Bankstown": records["week:2099-01-05::Bankstown"]
+  });
+  assert.equal(monthWithoutWeeklyInvoices.conditioningClassCosts, 4);
+  assert.equal(monthWithoutWeeklyInvoices.skillsClassCosts, 2);
+  assert.equal(monthWithoutWeeklyInvoices.paidClassCosts, 9);
+
+  const exactWeek = logic.coachCostsForRow({
+    period: "2099-01-11",
+    periodMode: "week",
+    club: "Bankstown",
+    dateFrom: "05/01/2099",
+    dateTo: "11/01/2099"
+  }, {
+    ...records,
+    "2099-01-11::Bankstown": { period: "2099-01-11", club: "Bankstown", coachInvoicesPaid: 7 }
+  });
+  assert.equal(exactWeek.conditioningClassCosts, 4);
+  assert.equal(exactWeek.skillsClassCosts, 2);
+  assert.equal(exactWeek.paidClassCosts, 7);
+
+  const applied = logic.applyManualActualsToRows([
+    { period: "2099-01", club: "Bankstown", dateFrom: "01/01/2099", dateTo: "31/01/2099", actuals: { totalCheckins: 2, activePts: 0 } },
+    { period: "2099-01", club: "580G", dateFrom: "01/01/2099", dateTo: "31/01/2099", actuals: { totalCheckins: 2 } }
+  ], records);
+  assert.equal(applied[0].actuals.conditioningClassCosts, 10);
+  assert.equal(applied[0].actuals.skillsClassCosts, 3);
+  assert.equal(applied[0].actuals.paidClassCosts, 3);
+  assert.equal(applied[0].actuals.activePts, 3);
+  assert.equal(applied[0].actuals.ptRentCollected, 8);
+  assert.equal(applied[0].actuals.totalCheckins, 2);
+  assert.equal(applied[1].actuals.conditioningClassCosts, null);
+  assert.equal(applied[1].actuals.paidClassCosts, null);
+  assert.equal(logic.normaliseWeekStart("2099-01-07"), "2099-01-05");
+  assert.equal(logic.describeWeek("2099-01-05").weekEnding, "2099-01-11");
 });
 
 test("unauthenticated fitness manual actual requests return 401 and do not touch storage", async () => {
@@ -166,6 +225,14 @@ test("unauthenticated fitness manual actual requests return 401 and do not touch
     }), deniedPost, { get, put });
     assert.equal(deniedPost.statusCode, 401);
     assert.equal(deniedPost.body.error, "Sign in required");
+
+    const deniedWeek = response();
+    await handler(jsonRequest({
+      method: "POST",
+      body: { club: "Bankstown", weekStart: "2099-01-05", conditioningClassCosts: 4 }
+    }), deniedWeek, { get, put });
+    assert.equal(deniedWeek.statusCode, 401);
+    assert.equal(deniedWeek.body.error, "Sign in required");
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value == null) delete process.env[key];
@@ -260,4 +327,51 @@ test("the manual actuals endpoint saves PT rent and coach invoices as partial up
   }), missingClub, { ...auth, get: blob.get, put: blob.put });
   assert.equal(missingClub.statusCode, 500);
   assert.match(missingClub.body.error, /Choose a valid club/);
+
+  const weekly = response();
+  await handler(jsonRequest({
+    method: "POST",
+    body: {
+      club: "Bankstown",
+      weekStart: "2099-01-07",
+      conditioningClassCosts: 4
+    }
+  }), weekly, { ...auth, get: blob.get, put: blob.put });
+  assert.equal(weekly.statusCode, 200);
+  const weekRecord = weekly.body.records["week:2099-01-05::Bankstown"];
+  assert.equal(weekRecord.weekStart, "2099-01-05");
+  assert.equal(weekRecord.weekEnding, "2099-01-11");
+  assert.equal(weekRecord.conditioningClassCosts, 4);
+  assert.equal(Object.hasOwn(weekRecord, "skillsClassCosts"), false);
+  assert.equal(Object.hasOwn(weekRecord, "activePts"), false);
+  assert.equal(weekly.body.records["2099-01::Bankstown"].coachInvoicesPaid, 9);
+  assert.equal(weekly.body.records["2099-01::Bankstown"].activePts, 4);
+  assert.equal(weekly.body.records["2099-01::Bankstown"].ptRentCollected, 12.26);
+
+  const weeklySkills = response();
+  await handler(jsonRequest({
+    method: "POST",
+    body: {
+      club: "Bankstown",
+      weekStart: "2099-01-05",
+      skillsClassCosts: 2,
+      paidClassCosts: 3
+    }
+  }), weeklySkills, { ...auth, get: blob.get, put: blob.put });
+  const mergedWeek = weeklySkills.body.records["week:2099-01-05::Bankstown"];
+  assert.equal(mergedWeek.conditioningClassCosts, 4);
+  assert.equal(mergedWeek.skillsClassCosts, 2);
+  assert.equal(mergedWeek.coachInvoicesPaid, 3);
+  assert.equal(Object.hasOwn(mergedWeek, "paidClassCosts"), false);
+  assert.equal(weeklySkills.body.records["2099-01::Bankstown"].ptRentCollected, 12.26);
+
+  const rejectedCost = response();
+  await handler(jsonRequest({
+    method: "POST",
+    body: { club: "Woolooware", weekStart: "2099-01-05", conditioningClassCosts: -1 }
+  }), rejectedCost, { ...auth, get: blob.get, put: blob.put });
+  assert.equal(rejectedCost.statusCode, 500);
+  assert.match(rejectedCost.body.error, /Conditioning class costs must be zero or greater/);
+  assert.equal(blob.read().records["week:2099-01-05::Bankstown"].conditioningClassCosts, 4);
+  assert.equal(Object.hasOwn(blob.read().records, "week:2099-01-05::Woolooware"), false);
 });
