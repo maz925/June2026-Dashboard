@@ -1,4 +1,4 @@
-const FITNESS_APP_VERSION = "fitness-kpi-dashboard-v7-2026-10-23";
+const FITNESS_APP_VERSION = "fitness-kpi-dashboard-v8-2026-12-17";
 
 const money = new Intl.NumberFormat("en-AU", {
   style: "currency",
@@ -90,6 +90,17 @@ const coachInvoiceClub = document.querySelector("#coachInvoiceClub");
 const coachInvoicesPaid = document.querySelector("#coachInvoicesPaid");
 const coachInvoicePeriod = document.querySelector("#coachInvoicePeriod");
 const coachInvoicesStatus = document.querySelector("#coachInvoicesStatus");
+const ptRentActualsForm = document.querySelector("#ptRentActualsForm");
+const ptRentActualsGrid = document.querySelector("#ptRentActualsGrid");
+const ptRentActualsNote = document.querySelector("#ptRentActualsNote");
+const ptRentActualsStatus = document.querySelector("#ptRentActualsStatus");
+const coachCostsForm = document.querySelector("#coachCostsForm");
+const coachCostsGrid = document.querySelector("#coachCostsGrid");
+const coachCostsNote = document.querySelector("#coachCostsNote");
+const coachCostsStatus = document.querySelector("#coachCostsStatus");
+const coachCostWeek = document.querySelector("#coachCostWeek");
+let coachCostWeekStart = "";
+let coachCostWeekPeriod = "";
 const slaTrackingForm = document.querySelector("#slaTrackingForm");
 const slaTrackingGrid = document.querySelector("#slaTrackingGrid");
 const slaTrackingStatus = document.querySelector("#slaTrackingStatus");
@@ -298,7 +309,22 @@ function metricMissing(item, kpi, rows = currentRows()) {
   if (kpi.key === "classParticipationRatio" || kpi.key === "totalClassCapacity") {
     return !Number(item.actuals.totalClassCapacity);
   }
-  const unstoredWhenZero = ["ptMmaPacksSold", "paidPtSessions", "posRevenue", "sessionSplitIncome", "conditioningClassCosts", "skillsClassCosts", "paidClassCosts", "ptRentCollected", "activePts"];
+  if ((kpi.key === "activePts" || kpi.key === "ptRentCollected") && window.FitnessManualActuals?.manualActualMissing) {
+    const stored = item.period && item.club
+      ? manualActualRecords[manualActualKey(item.period, item.club)]?.[kpi.key]
+      : undefined;
+    return window.FitnessManualActuals.manualActualMissing(value, stored);
+  }
+  if (kpi.key === "conditioningClassCosts" || kpi.key === "skillsClassCosts" || kpi.key === "paidClassCosts") {
+    if (!item.period || !item.club) {
+      return rows.every((row) => {
+        const amount = row.actuals?.[kpi.key];
+        return amount === null || amount === undefined || amount === "";
+      });
+    }
+    return false;
+  }
+  const unstoredWhenZero = ["ptMmaPacksSold", "paidPtSessions", "posRevenue", "sessionSplitIncome"];
   if (!unstoredWhenZero.includes(kpi.key)) return false;
   return rows.every((row) => !Number(row.actuals?.[kpi.key]));
 }
@@ -659,19 +685,26 @@ function renderPtRevenue() {
 
 function renderRentCosts() {
   const body = document.querySelector("#rentCostsBody");
-  body.innerHTML = currentRows().map((item) => {
+  const rows = currentRows();
+  body.innerHTML = rows.map((item) => {
+    const activeMissing = metricMissing(item, { key: "activePts" }, rows);
+    const rentMissing = metricMissing(item, { key: "ptRentCollected" }, rows);
+    const conditioningMissing = metricMissing(item, { key: "conditioningClassCosts" }, rows);
+    const skillsMissing = metricMissing(item, { key: "skillsClassCosts" }, rows);
+    const invoiceMissing = metricMissing(item, { key: "paidClassCosts" }, rows);
     const invoiceAmount = Number(item.actuals.paidClassCosts || 0);
     const status = statusFor(invoiceAmount, item.targets.classCostBudget, "maximum");
+    const moneyCell = (missing, value) => missing ? "No data" : money.format(value || 0);
     return `
       <tr>
         <td>${escapeHtml(item.club)}</td>
-        <td>${number.format(item.actuals.activePts || 0)}</td>
-        <td>${money.format(item.actuals.ptRentCollected || 0)}</td>
-        <td>${money.format(item.actuals.conditioningClassCosts || 0)}</td>
-        <td>${money.format(item.actuals.skillsClassCosts || 0)}</td>
-        <td>${invoiceAmount ? money.format(invoiceAmount) : "No data"}</td>
+        <td>${activeMissing ? "No data" : number.format(item.actuals.activePts || 0)}</td>
+        <td>${rentMissing ? "No data" : money.format(item.actuals.ptRentCollected || 0)}</td>
+        <td>${moneyCell(conditioningMissing, item.actuals.conditioningClassCosts)}</td>
+        <td>${moneyCell(skillsMissing, item.actuals.skillsClassCosts)}</td>
+        <td>${moneyCell(invoiceMissing, invoiceAmount)}</td>
         <td>${money.format(item.targets.classCostBudget || 0)}</td>
-        <td>${invoiceAmount ? `<span class="status ${status}">${statusText(status)}</span>` : `<span class="status pending">NO DATA</span>`}</td>
+        <td>${invoiceMissing ? `<span class="status pending">NO DATA</span>` : `<span class="status ${status}">${statusText(status)}</span>`}</td>
       </tr>
     `;
   }).join("");
@@ -1000,16 +1033,322 @@ function renderCoachInvoicesEditor() {
 
 function applyManualActuals(records = {}) {
   manualActualRecords = records || {};
-  fitnessData.rows = fitnessData.rows.map((item) => {
-    const record = manualActualRecords[manualActualKey(item.period, item.club)];
-    return {
-      ...item,
-      actuals: {
-        ...item.actuals,
-        paidClassCosts: Number(record?.coachInvoicesPaid) || 0
-      }
-    };
-  });
+  fitnessData.rows = window.FitnessManualActuals.applyManualActualsToRows(fitnessData.rows, manualActualRecords);
+}
+
+function renderPtRentEditor() {
+  if (!ptRentActualsGrid) return;
+  const period = fitnessData.periods.find((item) => item.id === state.period);
+  if (ptRentActualsNote) {
+    const label = period?.label || state.period;
+    ptRentActualsNote.textContent = `Enter current active PTs and PT rent collected for ${label}. Blank fields are left unchanged.`;
+  }
+  const rows = currentRows();
+  if (!rows.length) {
+    ptRentActualsGrid.innerHTML = `<p class="note">No clubs for this period.</p>`;
+    return;
+  }
+  ptRentActualsGrid.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Club</th>
+            <th>Current Active PTs</th>
+            <th>PT Rent Collected</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((item) => {
+            const record = manualActualRecords[manualActualKey(item.period, item.club)] || {};
+            return `
+              <tr>
+                <td>${escapeHtml(item.club)}</td>
+                <td>
+                  <input
+                    class="pt-rent-field"
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    data-pt-active="${escapeHtml(item.club)}"
+                    value="${manualInputValue(record.activePts)}"
+                    aria-label="Current active PTs for ${escapeHtml(item.club)}"
+                  >
+                </td>
+                <td>
+                  <div class="invoice-entry">
+                    <b>$</b>
+                    <input
+                      class="pt-rent-field"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      data-pt-rent="${escapeHtml(item.club)}"
+                      value="${manualInputValue(record.ptRentCollected)}"
+                      aria-label="PT rent collected for ${escapeHtml(item.club)}"
+                    >
+                  </div>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function manualInputValue(value) {
+  return window.FitnessManualActuals?.hasStoredNumber(value) ? String(Number(value)) : "";
+}
+
+function readPtRentField(input, label) {
+  if (!input || input.value.trim() === "") return undefined;
+  const value = Number(input.value);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`${label} must be zero or greater`);
+  return value;
+}
+
+function readPtRentUpdates(clubFilter) {
+  const updates = [];
+  for (const item of currentRows()) {
+    if (clubFilter && item.club !== clubFilter) continue;
+    const activeInput = ptRentActualsForm.querySelector(`[data-pt-active="${CSS.escape(item.club)}"]`);
+    const rentInput = ptRentActualsForm.querySelector(`[data-pt-rent="${CSS.escape(item.club)}"]`);
+    const fields = {};
+    const activePts = readPtRentField(activeInput, `Current active PTs for ${item.club}`);
+    const ptRentCollected = readPtRentField(rentInput, `PT rent collected for ${item.club}`);
+    if (activePts !== undefined) fields.activePts = activePts;
+    if (ptRentCollected !== undefined) fields.ptRentCollected = ptRentCollected;
+    if (Object.keys(fields).length) updates.push({ club: item.club, fields });
+  }
+  return updates;
+}
+
+async function savePtRentActuals() {
+  if (!ptRentActualsForm || !ptRentActualsStatus) return;
+  let updates;
+  try {
+    updates = readPtRentUpdates();
+  } catch (error) {
+    ptRentActualsStatus.textContent = errorText(error);
+    return;
+  }
+  if (!updates.length) {
+    ptRentActualsStatus.textContent = "Enter active PTs or PT rent for at least one club.";
+    return;
+  }
+  if (!window.DashboardUI?.confirmSave("Save PT rent actuals for the selected period?")) return;
+
+  const button = ptRentActualsForm.querySelector("button");
+  const originalText = button.textContent;
+  const period = fitnessData.periods.find((item) => item.id === state.period);
+  button.disabled = true;
+  button.textContent = "Saving...";
+  ptRentActualsStatus.textContent = "Saving PT rent actuals...";
+
+  let records = null;
+  const saved = [];
+  try {
+    for (const update of updates) {
+      const response = await apiFetch("/api/fitness-manual-actuals", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          period: state.period,
+          periodLabel: period?.label || state.period,
+          periodRange: period?.range || "",
+          club: update.club,
+          ...update.fields
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(errorText(payload.error || `HTTP ${response.status}`));
+      records = payload.records || {};
+      saved.push(update.club);
+    }
+    applyManualActuals(records || {});
+    render();
+    ptRentActualsStatus.textContent = `PT rent actuals saved for ${saved.join(", ")}.`;
+  } catch (error) {
+    if (records) applyManualActuals(records);
+    if (saved.length) render();
+    const prefix = saved.length ? `Saved ${saved.join(", ")}. ` : "";
+    ptRentActualsStatus.textContent = `${prefix}${errorText(error)}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
+function defaultCoachCostWeek() {
+  const helpers = window.FitnessManualActuals;
+  if (!helpers?.periodBounds || !helpers?.mondaysOverlapping) return latestWeekInputs().dateFrom;
+  const period = fitnessData.periods.find((item) => item.id === state.period) || {};
+  const sample = currentRows()[0] || {
+    period: state.period,
+    periodMode: period.periodMode,
+    dateFrom: period.dateFrom,
+    dateTo: period.dateTo
+  };
+  const bounds = helpers.periodBounds(sample);
+  const mondays = bounds ? helpers.mondaysOverlapping(bounds.start, bounds.end) : [];
+  return mondays.length ? mondays[mondays.length - 1] : latestWeekInputs().dateFrom;
+}
+
+function renderCoachCostsEditor() {
+  if (!coachCostsGrid || !coachCostWeek) return;
+  const helpers = window.FitnessManualActuals;
+  if (!helpers?.weekRecordKey || !helpers?.describeWeek) return;
+  if (coachCostWeekPeriod !== state.period || !coachCostWeekStart) {
+    coachCostWeekPeriod = state.period;
+    coachCostWeekStart = defaultCoachCostWeek();
+  }
+  const week = helpers?.describeWeek ? helpers.describeWeek(coachCostWeekStart) : null;
+  coachCostWeekStart = week?.weekStart || coachCostWeekStart;
+  if (window.DashboardUI?.setDateInput) window.DashboardUI.setDateInput(coachCostWeek, coachCostWeekStart);
+  else coachCostWeek.value = coachCostWeekStart;
+  if (coachCostsNote) {
+    const period = fitnessData.periods.find((item) => item.id === state.period) || {};
+    const sample = currentRows()[0] || { period: state.period, periodMode: period.periodMode, dateFrom: period.dateFrom, dateTo: period.dateTo };
+    const bounds = helpers?.periodBounds ? helpers.periodBounds(sample) : null;
+    const weeks = bounds && helpers?.mondaysOverlapping ? helpers.mondaysOverlapping(bounds.start, bounds.end).length : 0;
+    const range = week ? `${week.range}` : "the selected week";
+    const total = weeks > 1 ? ` The selected period adds the ${weeks} weeks inside it.` : "";
+    coachCostsNote.textContent = `Enter conditioning, skills, and coach invoices for ${range}. Blank fields are left unchanged.${total}`;
+  }
+  const rows = currentRows();
+  if (!rows.length) {
+    coachCostsGrid.innerHTML = `<p class="note">No clubs for this period.</p>`;
+    return;
+  }
+  coachCostsGrid.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Club</th>
+            <th>Conditioning classes $</th>
+            <th>Skills classes $</th>
+            <th>Invoices paid to coaches</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((item) => {
+            const record = manualActualRecords[helpers.weekRecordKey(coachCostWeekStart, item.club)] || {};
+            const field = (name, label, stored) => `
+              <div class="invoice-entry">
+                <b>$</b>
+                <input
+                  class="pt-rent-field"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  data-coach-cost="${escapeHtml(name)}"
+                  data-coach-cost-club="${escapeHtml(item.club)}"
+                  value="${manualInputValue(stored)}"
+                  aria-label="${escapeHtml(label)} for ${escapeHtml(item.club)}"
+                >
+              </div>
+            `;
+            return `
+              <tr>
+                <td>${escapeHtml(item.club)}</td>
+                <td>${field("conditioningClassCosts", "Conditioning class costs", record.conditioningClassCosts)}</td>
+                <td>${field("skillsClassCosts", "Skills class costs", record.skillsClassCosts)}</td>
+                <td>${field("coachInvoicesPaid", "Invoices paid to coaches", record.coachInvoicesPaid)}</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function readCoachCostUpdates() {
+  const updates = [];
+  for (const item of currentRows()) {
+    const fields = {};
+    const specs = [
+      ["conditioningClassCosts", "Conditioning class costs"],
+      ["skillsClassCosts", "Skills class costs"],
+      ["coachInvoicesPaid", "Invoices paid to coaches"]
+    ];
+    for (const [name, label] of specs) {
+      const input = coachCostsForm.querySelector(`[data-coach-cost="${name}"][data-coach-cost-club="${CSS.escape(item.club)}"]`);
+      const value = readPtRentField(input, `${label} for ${item.club}`);
+      if (value !== undefined) fields[name] = value;
+    }
+    if (Object.keys(fields).length) updates.push({ club: item.club, fields });
+  }
+  return updates;
+}
+
+async function saveCoachCosts() {
+  if (!coachCostsForm || !coachCostsStatus) return;
+  let updates;
+  try {
+    const enteredWeek = window.DashboardUI?.readDateInput
+      ? window.DashboardUI.readDateInput(coachCostWeek)
+      : coachCostWeek.value;
+    coachCostWeekStart = window.FitnessManualActuals.normaliseWeekStart(enteredWeek || coachCostWeekStart);
+    updates = readCoachCostUpdates();
+  } catch (error) {
+    coachCostsStatus.textContent = errorText(error);
+    return;
+  }
+  if (!updates.length) {
+    coachCostsStatus.textContent = "Enter conditioning, skills, or coach invoices for at least one club.";
+    return;
+  }
+  if (!window.DashboardUI?.confirmSave("Save weekly coach costs for this week?")) return;
+
+  const button = coachCostsForm.querySelector("button");
+  const originalText = button.textContent;
+  const week = window.FitnessManualActuals.describeWeek(coachCostWeekStart);
+  button.disabled = true;
+  button.textContent = "Saving...";
+  coachCostsStatus.textContent = "Saving weekly coach costs...";
+
+  let records = null;
+  const saved = [];
+  try {
+    for (const update of updates) {
+      const response = await apiFetch("/api/fitness-manual-actuals", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          club: update.club,
+          weekStart: week.weekStart,
+          periodLabel: week.label,
+          periodRange: week.range,
+          ...update.fields
+        })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(errorText(payload.error || `HTTP ${response.status}`));
+      records = payload.records || {};
+      saved.push(update.club);
+    }
+    applyManualActuals(records || {});
+    render();
+    coachCostsStatus.textContent = `Weekly coach costs saved for ${saved.join(", ")}.`;
+  } catch (error) {
+    if (records) applyManualActuals(records);
+    if (saved.length) render();
+    const prefix = saved.length ? `Saved ${saved.join(", ")}. ` : "";
+    coachCostsStatus.textContent = `${prefix}${errorText(error)}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
 }
 
 async function loadManualActuals() {
@@ -1194,6 +1533,8 @@ function render() {
   renderParticipation();
   renderPtRevenue();
   renderRentCosts();
+  renderPtRentEditor();
+  renderCoachCostsEditor();
   renderRecruitment();
   renderCoachCompliance();
   renderSlaCompliance();
@@ -1234,6 +1575,31 @@ fitnessTargetsForm.addEventListener("submit", (event) => {
 coachInvoicesForm.addEventListener("submit", (event) => {
   event.preventDefault();
   saveCoachInvoices();
+});
+
+ptRentActualsForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  savePtRentActuals();
+});
+
+coachCostsForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveCoachCosts();
+});
+
+coachCostWeek?.addEventListener("change", () => {
+  try {
+    const enteredWeek = window.DashboardUI?.readDateInput
+      ? window.DashboardUI.readDateInput(coachCostWeek)
+      : coachCostWeek.value;
+    coachCostWeekStart = window.FitnessManualActuals.normaliseWeekStart(enteredWeek);
+    coachCostWeekPeriod = state.period;
+  } catch (error) {
+    if (coachCostsStatus) coachCostsStatus.textContent = errorText(error);
+    return;
+  }
+  renderCoachCostsEditor();
+  if (coachCostsStatus) coachCostsStatus.textContent = "";
 });
 
 coachInvoiceClub.addEventListener("change", () => {
